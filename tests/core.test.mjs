@@ -62,3 +62,23 @@ test("T4 PWA 圖示包含黑底玉子燒與歡迎頁透明同步按鈕", () => {
   assert.ok(appSrc.includes("tamago-sushi-nobg.png"), "App.tsx 歡迎頁同步按鈕必須引用透明玉子燒圖示");
 });
 
+test("T5 資安防護：XSS 跳脫、SRI 驗證、CSP 與圖片協定限制", () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve("package.json"), "utf-8"));
+  assert.equal(pkg.dependencies.firebase, undefined, "未使用的 firebase 套件必須移除");
+
+  const mapSrc = fs.readFileSync(path.resolve("src/components/TripMapView.tsx"), "utf-8");
+  assert.ok(mapSrc.includes("escapeMapHtml"), "TripMapView 必須跳脫標記文字防止 XSS");
+
+  const reportSrc = fs.readFileSync(path.resolve("src/utils/exportTripHtmlReport.ts"), "utf-8");
+  assert.ok(reportSrc.includes('integrity="sha512-'), "html2pdf CDN 必須具備 SRI 雜湊驗證");
+  assert.ok(reportSrc.includes("JSON.stringify("), "報告檔名必須以 JSON.stringify 安全序列化");
+
+  const imgSrc = fs.readFileSync(path.resolve("src/utils/imageUrl.ts"), "utf-8");
+  assert.equal(imgSrc.includes("http://"), false, "imageUrl 不應放行明文 http://");
+  assert.ok(imgSrc.includes("data:image/"), "imageUrl 僅能放行 data:image/ 類型");
+
+  const indexHtml = fs.readFileSync(path.resolve("index.html"), "utf-8");
+  assert.ok(indexHtml.includes("Content-Security-Policy"), "index.html 必須設定 CSP 標頭");
+});
+
+

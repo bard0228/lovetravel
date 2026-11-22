@@ -1,6 +1,36 @@
 const SHEET_ID = "1Y6CyKLqJg2iR_YJa4WmaF6m3f771bmFuASqxVCXQxIw";
 
+function verifyToken_(providedToken) {
+  const expected = PropertiesService.getScriptProperties().getProperty("SYNC_TOKEN");
+  if (!expected) return true;
+  return String(providedToken || "") === String(expected);
+}
+
+function unauthorizedResponse_() {
+  return ContentService.createTextOutput(JSON.stringify({ ok: false, error: "unauthorized" }))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+function extractDriveFileId_(url) {
+  if (!url) return null;
+  const m = String(url).match(/drive\.google\.com\/(?:file\/d\/|open\?id=)([a-zA-Z0-9_-]{25,})/);
+  return m ? m[1] : null;
+}
+
+function sanitizeSheetCell_(val) {
+  if (val === undefined || val === null) return "";
+  if (typeof val === "number" || typeof val === "boolean") return val;
+  const s = String(val);
+  if (/^[=+\-@\t\r]/.test(s) && isNaN(Number(s))) {
+    return "'" + s;
+  }
+  return s;
+}
+
 function doGet(e) {
+  const token = e && e.parameter ? e.parameter.token : "";
+  if (!verifyToken_(token)) return unauthorizedResponse_();
+
   const ss = SpreadsheetApp.openById(SHEET_ID);
   const trips = readSheetObjects_(ss.getSheetByName("Trips"));
   const expenses = readSheetObjects_(ss.getSheetByName("Expenses")).map((row) => {
@@ -30,7 +60,9 @@ function doGet(e) {
 }
 
 function doPost(e) {
-  const body = JSON.parse(e.postData.contents || "{}");
+  const body = JSON.parse((e && e.postData && e.postData.contents) || "{}");
+  if (!verifyToken_(body.token)) return unauthorizedResponse_();
+
   const ss = SpreadsheetApp.openById(SHEET_ID);
   if (Array.isArray(body.trips)) {
     writeSheetObjects_(ss.getSheetByName("Trips"),
@@ -39,17 +71,14 @@ function doPost(e) {
     );
   }
   if (Array.isArray(body.expenses)) {
-    // 找出本次同步前已經存在的 Drive 照片
     const oldRows = readSheetObjects_(ss.getSheetByName("Expenses"));
     const oldDriveFileIds = new Set();
     oldRows.forEach((row) => {
       try {
         const imgs = JSON.parse(row.imagesJson || "[]");
         imgs.forEach((img) => {
-          if (img.driveUrl) {
-            const m = String(img.driveUrl).match(/[-\w]{25,}/);
-            if (m) oldDriveFileIds.add(m[0]);
-          }
+          const fid = extractDriveFileId_(img.driveUrl);
+          if (fid) oldDriveFileIds.add(fid);
         });
       } catch (_) {}
     });
@@ -57,10 +86,8 @@ function doPost(e) {
     const currentDriveFileIds = new Set();
     const rows = body.expenses.map((x) => {
       (x.images || []).forEach((img) => {
-        if (img.driveUrl) {
-          const m = String(img.driveUrl).match(/[-\w]{25,}/);
-          if (m) currentDriveFileIds.add(m[0]);
-        }
+        const fid = extractDriveFileId_(img.driveUrl);
+        if (fid) currentDriveFileIds.add(fid);
       });
       return {
         ...x,
@@ -68,7 +95,6 @@ function doPost(e) {
       };
     });
 
-    // 自動將已從 App 刪除的照片檔案移入 Drive 垃圾桶
     oldDriveFileIds.forEach((fileId) => {
       if (!currentDriveFileIds.has(fileId)) {
         try {
@@ -99,6 +125,8 @@ function readSheetObjects_(sheet) {
 
 function writeSheetObjects_(sheet, headers, items) {
   sheet.clearContents();
-  const rows = [headers].concat(items.map((item) => headers.map((h) => item[h] !== undefined && item[h] !== null ? item[h] : "")));
+  const rows = [headers].concat(
+    items.map((item) => headers.map((h) => sanitizeSheetCell_(item[h])))
+  );
   sheet.getRange(1, 1, rows.length, headers.length).setValues(rows);
 }

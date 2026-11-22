@@ -12,6 +12,15 @@ interface TripMapViewProps {
   onSelectExpense: (expense: ExpenseItem) => void;
 }
 
+function escapeMapHtml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
+}
+
 export const TripMapView: React.FC<TripMapViewProps> = ({
   expenses,
   onSelectExpense,
@@ -64,9 +73,11 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
     located.forEach(({ expense, coords }, idx) => {
       bounds.push([coords.lat, coords.lng]);
       const catColor = (CATEGORY_COLORS[expense.category] || CATEGORY_COLORS["其他"]).color;
+      const safeTitle = escapeMapHtml(expense.title.slice(0, 8));
+      const safeColor = /^#[0-9a-fA-F]{3,8}$/.test(catColor) ? catColor : "#5b8270";
       const icon = L.divIcon({
         className: "lv-map-pin",
-        html: `<div style="transform:translate(-50%,-50%);background:rgba(255,255,255,0.92);backdrop-filter:blur(8px);border:1.5px solid ${catColor};color:#1e293b;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(45,58,76,0.16);">${idx + 1}. ${expense.title.slice(0, 8)}</div>`,
+        html: `<div style="transform:translate(-50%,-50%);background:rgba(255,255,255,0.92);backdrop-filter:blur(8px);border:1.5px solid ${safeColor};color:#1e293b;border-radius:999px;padding:3px 9px;font-size:11px;font-weight:700;white-space:nowrap;box-shadow:0 4px 12px rgba(45,58,76,0.16);">${idx + 1}. ${safeTitle}</div>`,
         iconSize: [0, 0],
       });
       const marker = L.marker([coords.lat, coords.lng], { icon }).addTo(map);

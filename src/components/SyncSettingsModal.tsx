@@ -6,9 +6,11 @@ import { GlassModal } from "./GlassModal";
 interface SyncSettingsModalProps {
   isOpen: boolean;
   gasUrl: string;
+  gasToken: string;
   trips: Trip[];
   expenses: ExpenseItem[];
   onSaveGasUrl: (url: string) => void;
+  onSaveGasToken: (token: string) => void;
   onSyncNow: () => Promise<void>;
   onImportBackup: (trips: Trip[], expenses: ExpenseItem[]) => void;
   onClose: () => void;
@@ -17,14 +19,17 @@ interface SyncSettingsModalProps {
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   isOpen,
   gasUrl,
+  gasToken,
   trips,
   expenses,
   onSaveGasUrl,
+  onSaveGasToken,
   onSyncNow,
   onImportBackup,
   onClose,
 }) => {
   const [urlInput, setUrlInput] = useState(gasUrl);
+  const [tokenInput, setTokenInput] = useState(gasToken);
   const [isSyncing, setIsSyncing] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -67,6 +72,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const handleSync = async () => {
     setIsSyncing(true);
     onSaveGasUrl(urlInput.trim());
+    onSaveGasToken(tokenInput.trim());
     await onSyncNow();
     setIsSyncing(false);
   };
@@ -74,20 +80,32 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   return (
     <GlassModal isOpen={isOpen} title="雲端同步與備份" onClose={onClose}>
       <div className="space-y-4">
-        <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">GAS Live Sync URL</label>
-          <input
-            type="url"
-            placeholder="https://script.google.com/macros/s/.../exec"
-            value={urlInput}
-            onChange={(e) => setUrlInput(e.target.value)}
-            className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
-          />
+        <div className="space-y-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">GAS Live Sync URL</label>
+            <input
+              type="url"
+              placeholder="https://script.google.com/macros/s/.../exec"
+              value={urlInput}
+              onChange={(e) => setUrlInput(e.target.value)}
+              className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-slate-600 mb-1">同步金鑰（選填）</label>
+            <input
+              type="password"
+              placeholder="若 GAS 已設定 SYNC_TOKEN 請填入"
+              value={tokenInput}
+              onChange={(e) => setTokenInput(e.target.value)}
+              className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
+            />
+          </div>
           <button
             type="button"
             onClick={handleSync}
             disabled={isSyncing}
-            className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm mt-2 flex items-center justify-center gap-2"
+            className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm mt-1 flex items-center justify-center gap-2"
           >
             <RefreshCw size={16} strokeWidth={2} className={isSyncing ? "animate-spin" : ""} />
             <span>立即同步</span>

@@ -39,6 +39,7 @@ import {
   DEFAULT_GAS_URL,
   fetchSeedData,
   KEY_EXPENSES,
+  KEY_GAS_TOKEN,
   KEY_GAS_URL,
   KEY_RATES,
   KEY_TRIPS,
@@ -64,6 +65,7 @@ export default function App() {
   const [expenses, setExpenses] = useState<ExpenseItem[]>([]);
   const [rates, setRates] = useState<Record<string, number>>(getDefaultRatesMap);
   const [gasUrl, setGasUrl] = useState<string>(() => localStorage.getItem(KEY_GAS_URL) || DEFAULT_GAS_URL);
+  const [gasToken, setGasToken] = useState<string>(() => localStorage.getItem(KEY_GAS_TOKEN) || "");
   const [ready, setReady] = useState(false);
 
   const [view, setView] = useState<ViewMode>("welcome");
@@ -103,8 +105,9 @@ export default function App() {
       let mergedExpenses = mergeExpenses(localExpenses || [], seed?.expenses || []);
 
       const activeGas = localStorage.getItem(KEY_GAS_URL) || DEFAULT_GAS_URL;
+      const activeToken = localStorage.getItem(KEY_GAS_TOKEN) || "";
       if (activeGas) {
-        const remote = await pullFromGas(activeGas);
+        const remote = await pullFromGas(activeGas, activeToken);
         if (remote) {
           mergedTrips = mergeTrips(mergedTrips, remote.trips);
           mergedExpenses = mergeExpenses(mergedExpenses, remote.expenses);
@@ -152,7 +155,7 @@ export default function App() {
       setLocalDbItem(KEY_EXPENSES, nextExpenses),
     ]);
     if (gasUrl) {
-      pushToGas(gasUrl, nextTrips, nextExpenses);
+      pushToGas(gasUrl, nextTrips, nextExpenses, gasToken);
     }
   };
 
@@ -329,7 +332,7 @@ export default function App() {
 
   const handleSyncNow = async () => {
     if (!gasUrl) return;
-    const remote = await pullFromGas(gasUrl);
+    const remote = await pullFromGas(gasUrl, gasToken);
     const nextTrips = remote ? mergeTrips(trips, remote.trips) : trips;
     const nextExpenses = remote ? mergeExpenses(expenses, remote.expenses) : expenses;
     await persistAll(nextTrips, nextExpenses);
@@ -883,11 +886,16 @@ export default function App() {
       <SyncSettingsModal
         isOpen={isSyncModalOpen}
         gasUrl={gasUrl}
+        gasToken={gasToken}
         trips={trips}
         expenses={expenses}
         onSaveGasUrl={(url) => {
           setGasUrl(url);
           localStorage.setItem(KEY_GAS_URL, url);
+        }}
+        onSaveGasToken={(token) => {
+          setGasToken(token);
+          localStorage.setItem(KEY_GAS_TOKEN, token);
         }}
         onSyncNow={handleSyncNow}
         onImportBackup={async (t, e) => {

@@ -66,7 +66,7 @@ export function buildTripReportHtml(trip: Trip, expenses: ExpenseItem[]): string
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>${safeName} · 旅記報告</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" defer></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js" integrity="sha512-GsLlZN/3F2ErC5ifS5QtgpiJtWd43JWSuIgh7mbzZ8zBps+dvLusV+eNQATqgA/HdeKFVgA5v3S/cIrLF7QnIg==" crossorigin="anonymous" referrerpolicy="no-referrer" defer></script>
 <style>
   body { font-family: "Plus Jakarta Sans", "Noto Sans TC", sans-serif; background: #f0f3f8; color: #1e293b; margin: 0; padding: 18px; }
   .toolbar { max-width: 820px; margin: 0 auto 14px; display: flex; justify-content: flex-end; gap: 10px; }
@@ -98,7 +98,7 @@ export function buildTripReportHtml(trip: Trip, expenses: ExpenseItem[]): string
   </div>
   <div id="report-root" class="wrap">
     <h1>${safeName}</h1>
-    <div class="meta">${escapeHtml(trip.destination)} · ${escapeHtml(trip.startDate)}${trip.endDate ? ` ~ ${escapeHtml(trip.endDate)}` : ""} · 共 ${sorted.length} 筆</div>
+    <div class="meta">${escapeHtml(trip.destination)} · ${escapeHtml(normalizeDate(trip.startDate))}${trip.endDate ? ` ~ ${escapeHtml(normalizeDate(trip.endDate))}` : ""} · 共 ${sorted.length} 筆</div>
     <div class="total num">總計 ${escapeHtml(formatTwd(totalTwd))}</div>
     <div class="list-head">
       <div>日期</div><div>分類</div><div>消費內容</div><div class="col-amt">金額</div>
@@ -109,7 +109,7 @@ export function buildTripReportHtml(trip: Trip, expenses: ExpenseItem[]): string
     async function exportAndSharePdf() {
       var btn = document.getElementById("btn-pdf-share");
       var el = document.getElementById("report-root");
-      var filename = "${safeName}_旅記報告.pdf";
+      var filename = ${JSON.stringify(`${trip.name || "旅記報告"}_旅記報告.pdf`).replace(/</g, "\\u003c")};
       if (!window.html2pdf) {
         window.print();
         return;

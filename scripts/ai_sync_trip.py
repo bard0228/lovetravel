@@ -80,8 +80,16 @@ def sync_all(seed_file=SEED_PATH):
         with open(os.path.join(t_dir, "明細.csv"), "w", encoding="utf-8-sig", newline="") as f:
             w = csv.writer(f)
             w.writerow(["日期", "分類", "品名", "商家", "原幣金額", "幣別", "匯率", "台幣金額", "付款方式", "座標", "備註"])
+            def safe_csv(v):
+                s = str(v if v is not None else "")
+                if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+                    try:
+                        float(s)
+                    except ValueError:
+                        return "'" + s
+                return s
             for e in t_exps:
-                w.writerow([e.get("date",""), e.get("category",""), e.get("title",""), e.get("merchant",""), e.get("originalAmount",0), e.get("originalCurrency",""), e.get("exchangeRate",1), e.get("amountTwd",0), e.get("paymentMethod",""), e.get("coordinates",""), e.get("notes","")])
+                w.writerow([safe_csv(x) for x in [e.get("date",""), e.get("category",""), e.get("title",""), e.get("merchant",""), e.get("originalAmount",0), e.get("originalCurrency",""), e.get("exchangeRate",1), e.get("amountTwd",0), e.get("paymentMethod",""), e.get("coordinates",""), e.get("notes","")]])
 
         folder_id = t.get("driveFolderId")
         if folder_id:
