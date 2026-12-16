@@ -1,0 +1,935 @@
+{
+  "generated_at": "2026-12-16 21:48:34 (Asia/Taipei)",
+  "root": "lovetravel",
+  "stats": {
+    "files": 41,
+    "edges": 68,
+    "communities": 5
+  },
+  "god_nodes": [
+    {
+      "file": "src/types.ts",
+      "in_degree": 14,
+      "out_degree": 0,
+      "lines": 97
+    },
+    {
+      "file": "src/utils/currencies.ts",
+      "in_degree": 8,
+      "out_degree": 0,
+      "lines": 67
+    },
+    {
+      "file": "src/utils/tripDates.ts",
+      "in_degree": 5,
+      "out_degree": 2,
+      "lines": 111
+    },
+    {
+      "file": "src/components/GlassModal.tsx",
+      "in_degree": 5,
+      "out_degree": 0,
+      "lines": 53
+    },
+    {
+      "file": "src/components/CategoryIcon.tsx",
+      "in_degree": 4,
+      "out_degree": 1,
+      "lines": 35
+    },
+    {
+      "file": "src/utils/geolocation.ts",
+      "in_degree": 4,
+      "out_degree": 0,
+      "lines": 45
+    },
+    {
+      "file": "src/utils/taiwanTime.ts",
+      "in_degree": 4,
+      "out_degree": 0,
+      "lines": 26
+    },
+    {
+      "file": "src/services/aiService.ts",
+      "in_degree": 3,
+      "out_degree": 3,
+      "lines": 682
+    },
+    {
+      "file": "src/components/ConfirmDeleteModal.tsx",
+      "in_degree": 3,
+      "out_degree": 1,
+      "lines": 42
+    },
+    {
+      "file": "src/components/ImageLightboxModal.tsx",
+      "in_degree": 2,
+      "out_degree": 2,
+      "lines": 76
+    }
+  ],
+  "communities": {
+    "(root)": [
+      "index.html",
+      "vite.config.ts"
+    ],
+    "android": [
+      "android/app/src/main/java/com/bard0228/lovetravel/AiAnalysisService.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/BaseWebActivity.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/MainActivity.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/PendingStore.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/QuickAddActivity.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/QuickAddTileService.java",
+      "android/app/src/main/java/com/bard0228/lovetravel/WebAppBridge.java"
+    ],
+    "scripts": [
+      "scripts/ai_sync_trip.py"
+    ],
+    "src": [
+      "src/App.tsx",
+      "src/components/CategoryIcon.tsx",
+      "src/components/ConfirmDeleteModal.tsx",
+      "src/components/ExpenseDetailModal.tsx",
+      "src/components/ExpenseFormModal.tsx",
+      "src/components/GlassModal.tsx",
+      "src/components/ImageLightboxModal.tsx",
+      "src/components/MiniCalculator.tsx",
+      "src/components/StatsView.tsx",
+      "src/components/SyncSettingsModal.tsx",
+      "src/components/TripFormModal.tsx",
+      "src/components/TripMapView.tsx",
+      "src/main.tsx",
+      "src/services/aiService.ts",
+      "src/services/cloudSync.ts",
+      "src/services/localDb.ts",
+      "src/types.ts",
+      "src/utils/compression.ts",
+      "src/utils/currencies.ts",
+      "src/utils/exif.ts",
+      "src/utils/exportTripHtmlReport.ts",
+      "src/utils/geolocation.ts",
+      "src/utils/imageUrl.ts",
+      "src/utils/overscroll.ts",
+      "src/utils/taiwanTime.ts",
+      "src/utils/tripDates.ts",
+      "src/vite-env.d.ts"
+    ],
+    "tests": [
+      "tests/core.test.mjs",
+      "tests/e2e_v2.mjs",
+      "tests/e2e_v2_script.mjs",
+      "tests/verify_ai_logic.mjs"
+    ]
+  },
+  "nodes": {
+    "android/app/src/main/java/com/bard0228/lovetravel/AiAnalysisService.java": {
+      "lines": 450,
+      "group": "android",
+      "symbols": [
+        "AiAnalysisService"
+      ],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/BaseWebActivity.java": {
+      "lines": 179,
+      "group": "android",
+      "symbols": [
+        "BaseWebActivity"
+      ],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/MainActivity.java": {
+      "lines": 18,
+      "group": "android",
+      "symbols": [
+        "MainActivity"
+      ],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/PendingStore.java": {
+      "lines": 52,
+      "group": "android",
+      "symbols": [],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/QuickAddActivity.java": {
+      "lines": 28,
+      "group": "android",
+      "symbols": [
+        "QuickAddActivity"
+      ],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/QuickAddTileService.java": {
+      "lines": 41,
+      "group": "android",
+      "symbols": [
+        "QuickAddTileService"
+      ],
+      "imports": []
+    },
+    "android/app/src/main/java/com/bard0228/lovetravel/WebAppBridge.java": {
+      "lines": 67,
+      "group": "android",
+      "symbols": [
+        "WebAppBridge"
+      ],
+      "imports": []
+    },
+    "index.html": {
+      "lines": 23,
+      "group": "(root)",
+      "symbols": [],
+      "imports": []
+    },
+    "scripts/ai_sync_trip.py": {
+      "lines": 106,
+      "group": "scripts",
+      "symbols": [
+        "esc_cell",
+        "is_receipt_img",
+        "sync_all"
+      ],
+      "imports": []
+    },
+    "src/App.tsx": {
+      "lines": 1262,
+      "group": "src",
+      "symbols": [
+        "App",
+        "collapseAllDates",
+        "expandAllDates",
+        "handleDeleteDraft",
+        "handleDeleteExpense",
+        "handleDeleteTrip",
+        "handleRetryDraft",
+        "handleSaveExpense",
+        "handleSaveTrip",
+        "handleStartAutoAnalyze",
+        "handleSyncNow",
+        "handleTouchEnd",
+        "handleTouchStart",
+        "isDateExpanded",
+        "navigateView",
+        "onPopState",
+        "persistAll",
+        "persistDrafts",
+        "runWebBackgroundAnalysis",
+        "showSummaryNotification",
+        "switchMainTab"
+      ],
+      "imports": [
+        "src/components/CategoryIcon.tsx",
+        "src/components/ConfirmDeleteModal.tsx",
+        "src/components/ExpenseDetailModal.tsx",
+        "src/components/ExpenseFormModal.tsx",
+        "src/components/StatsView.tsx",
+        "src/components/SyncSettingsModal.tsx",
+        "src/components/TripFormModal.tsx",
+        "src/components/TripMapView.tsx",
+        "src/services/aiService.ts",
+        "src/services/cloudSync.ts",
+        "src/services/localDb.ts",
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/exportTripHtmlReport.ts",
+        "src/utils/overscroll.ts",
+        "src/utils/tripDates.ts"
+      ]
+    },
+    "src/components/CategoryIcon.tsx": {
+      "lines": 35,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/types.ts"
+      ]
+    },
+    "src/components/ConfirmDeleteModal.tsx": {
+      "lines": 42,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/components/GlassModal.tsx"
+      ]
+    },
+    "src/components/ExpenseDetailModal.tsx": {
+      "lines": 165,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/components/ConfirmDeleteModal.tsx",
+        "src/components/GlassModal.tsx",
+        "src/components/ImageLightboxModal.tsx",
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/geolocation.ts",
+        "src/utils/imageUrl.ts",
+        "src/utils/tripDates.ts"
+      ]
+    },
+    "src/components/ExpenseFormModal.tsx": {
+      "lines": 591,
+      "group": "src",
+      "symbols": [
+        "handleAutoFiles",
+        "handleFiles",
+        "handleLocate",
+        "handleSubmit",
+        "toggleImageType"
+      ],
+      "imports": [
+        "src/components/CategoryIcon.tsx",
+        "src/components/ConfirmDeleteModal.tsx",
+        "src/components/GlassModal.tsx",
+        "src/components/ImageLightboxModal.tsx",
+        "src/components/MiniCalculator.tsx",
+        "src/services/aiService.ts",
+        "src/types.ts",
+        "src/utils/compression.ts",
+        "src/utils/currencies.ts",
+        "src/utils/exif.ts",
+        "src/utils/geolocation.ts",
+        "src/utils/taiwanTime.ts"
+      ]
+    },
+    "src/components/GlassModal.tsx": {
+      "lines": 53,
+      "group": "src",
+      "symbols": [],
+      "imports": []
+    },
+    "src/components/ImageLightboxModal.tsx": {
+      "lines": 76,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/types.ts",
+        "src/utils/imageUrl.ts"
+      ]
+    },
+    "src/components/MiniCalculator.tsx": {
+      "lines": 74,
+      "group": "src",
+      "symbols": [
+        "append",
+        "evaluate"
+      ],
+      "imports": []
+    },
+    "src/components/StatsView.tsx": {
+      "lines": 64,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/components/CategoryIcon.tsx",
+        "src/types.ts",
+        "src/utils/currencies.ts"
+      ]
+    },
+    "src/components/SyncSettingsModal.tsx": {
+      "lines": 451,
+      "group": "src",
+      "symbols": [
+        "handleExportJson",
+        "handleImportJson",
+        "handleSaveAi",
+        "handleSync",
+        "handleTestConnection"
+      ],
+      "imports": [
+        "src/components/GlassModal.tsx",
+        "src/services/aiService.ts",
+        "src/types.ts"
+      ]
+    },
+    "src/components/TripFormModal.tsx": {
+      "lines": 147,
+      "group": "src",
+      "symbols": [
+        "handleSubmit"
+      ],
+      "imports": [
+        "src/components/GlassModal.tsx",
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/taiwanTime.ts",
+        "src/utils/tripDates.ts"
+      ]
+    },
+    "src/components/TripMapView.tsx": {
+      "lines": 153,
+      "group": "src",
+      "symbols": [
+        "catColor",
+        "escapeMapHtml"
+      ],
+      "imports": [
+        "src/components/CategoryIcon.tsx",
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/geolocation.ts",
+        "src/utils/tripDates.ts"
+      ]
+    },
+    "src/main.tsx": {
+      "lines": 10,
+      "group": "src",
+      "symbols": [],
+      "imports": [
+        "src/App.tsx"
+      ]
+    },
+    "src/services/aiService.ts": {
+      "lines": 682,
+      "group": "src",
+      "symbols": [
+        "analyzeReceiptImages",
+        "analyzeWithGemini",
+        "analyzeWithOpenRouter",
+        "buildExpensesFromAiResult",
+        "buildGeminiGenerationConfig",
+        "buildReceiptPrompt",
+        "extractErrorMessage",
+        "getThinkingBudgetForMode",
+        "hasAnyAiKey",
+        "loadAiConfig",
+        "parseAiExpenseResponse",
+        "saveAiConfig",
+        "sendReq",
+        "stripDataUrlPrefix",
+        "testAiConnections",
+        "testGeminiConnection",
+        "testOpenRouterConnection"
+      ],
+      "imports": [
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/taiwanTime.ts"
+      ]
+    },
+    "src/services/cloudSync.ts": {
+      "lines": 76,
+      "group": "src",
+      "symbols": [
+        "fetchSeedData",
+        "mergeExpenses",
+        "mergeTrips",
+        "pullFromGas",
+        "pushToGas"
+      ],
+      "imports": [
+        "src/types.ts"
+      ]
+    },
+    "src/services/localDb.ts": {
+      "lines": 69,
+      "group": "src",
+      "symbols": [
+        "getLocalDbItem",
+        "openLocalDB",
+        "requestPersistentStorage",
+        "setLocalDbItem"
+      ],
+      "imports": []
+    },
+    "src/types.ts": {
+      "lines": 97,
+      "group": "src",
+      "symbols": [],
+      "imports": []
+    },
+    "src/utils/compression.ts": {
+      "lines": 42,
+      "group": "src",
+      "symbols": [
+        "compressImageFile"
+      ],
+      "imports": [
+        "src/types.ts"
+      ]
+    },
+    "src/utils/currencies.ts": {
+      "lines": 67,
+      "group": "src",
+      "symbols": [
+        "fetchLiveExchangeRates",
+        "formatForeign",
+        "formatTwd",
+        "getDefaultRatesMap"
+      ],
+      "imports": []
+    },
+    "src/utils/exif.ts": {
+      "lines": 154,
+      "group": "src",
+      "symbols": [
+        "extractExifGpsFromBuffer",
+        "extractExifGpsFromFile",
+        "readDms",
+        "readRational",
+        "readUint16",
+        "readUint32",
+        "resolveCoordinatesBeforeAi"
+      ],
+      "imports": [
+        "src/utils/geolocation.ts"
+      ]
+    },
+    "src/utils/exportTripHtmlReport.ts": {
+      "lines": 158,
+      "group": "src",
+      "symbols": [
+        "buildTripReportHtml",
+        "downloadTripReportHtml",
+        "escapeHtml",
+        "exportAndSharePdf",
+        "getReportDisplayImages"
+      ],
+      "imports": [
+        "src/types.ts",
+        "src/utils/currencies.ts",
+        "src/utils/tripDates.ts"
+      ]
+    },
+    "src/utils/geolocation.ts": {
+      "lines": 45,
+      "group": "src",
+      "symbols": [
+        "fetchDeviceCoordinates",
+        "formatCoordinates",
+        "getGoogleMapsUrl",
+        "parseCoordinates"
+      ],
+      "imports": []
+    },
+    "src/utils/imageUrl.ts": {
+      "lines": 16,
+      "group": "src",
+      "symbols": [
+        "resolveImageUrl"
+      ],
+      "imports": []
+    },
+    "src/utils/overscroll.ts": {
+      "lines": 79,
+      "group": "src",
+      "symbols": [
+        "applyStretch",
+        "attachAndroidEdgeStretch",
+        "onEnd",
+        "onMove",
+        "onRelease",
+        "onStart"
+      ],
+      "imports": []
+    },
+    "src/utils/taiwanTime.ts": {
+      "lines": 26,
+      "group": "src",
+      "symbols": [
+        "getTaiwanTimeInfo",
+        "timeStr"
+      ],
+      "imports": []
+    },
+    "src/utils/tripDates.ts": {
+      "lines": 111,
+      "group": "src",
+      "symbols": [
+        "computeTripBudgetMetrics",
+        "getPrimaryOngoingTrip",
+        "getUpcomingTrip",
+        "isTripOngoingToday",
+        "normalizeDate"
+      ],
+      "imports": [
+        "src/types.ts",
+        "src/utils/taiwanTime.ts"
+      ]
+    },
+    "src/vite-env.d.ts": {
+      "lines": 1,
+      "group": "src",
+      "symbols": [],
+      "imports": []
+    },
+    "tests/core.test.mjs": {
+      "lines": 84,
+      "group": "tests",
+      "symbols": [
+        "filterFn"
+      ],
+      "imports": []
+    },
+    "tests/e2e_v2.mjs": {
+      "lines": 19,
+      "group": "tests",
+      "symbols": [],
+      "imports": []
+    },
+    "tests/e2e_v2_script.mjs": {
+      "lines": 81,
+      "group": "tests",
+      "symbols": [],
+      "imports": []
+    },
+    "tests/verify_ai_logic.mjs": {
+      "lines": 154,
+      "group": "tests",
+      "symbols": [
+        "createSyntheticJpegWithGps",
+        "loadTsModule"
+      ],
+      "imports": []
+    },
+    "vite.config.ts": {
+      "lines": 8,
+      "group": "(root)",
+      "symbols": [],
+      "imports": []
+    }
+  },
+  "edges": [
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/CategoryIcon.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/ConfirmDeleteModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/ExpenseDetailModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/ExpenseFormModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/StatsView.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/SyncSettingsModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/TripFormModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/components/TripMapView.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/services/aiService.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/services/cloudSync.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/services/localDb.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/utils/exportTripHtmlReport.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/utils/overscroll.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/App.tsx",
+      "to": "src/utils/tripDates.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/CategoryIcon.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ConfirmDeleteModal.tsx",
+      "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/components/ConfirmDeleteModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/components/ImageLightboxModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/utils/geolocation.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/utils/imageUrl.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseDetailModal.tsx",
+      "to": "src/utils/tripDates.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/CategoryIcon.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/ConfirmDeleteModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/ImageLightboxModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/MiniCalculator.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/services/aiService.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/utils/compression.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/utils/exif.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/utils/geolocation.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/utils/taiwanTime.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ImageLightboxModal.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ImageLightboxModal.tsx",
+      "to": "src/utils/imageUrl.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/StatsView.tsx",
+      "to": "src/components/CategoryIcon.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/StatsView.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/StatsView.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/SyncSettingsModal.tsx",
+      "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/SyncSettingsModal.tsx",
+      "to": "src/services/aiService.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/SyncSettingsModal.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/utils/taiwanTime.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/utils/tripDates.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripMapView.tsx",
+      "to": "src/components/CategoryIcon.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripMapView.tsx",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripMapView.tsx",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripMapView.tsx",
+      "to": "src/utils/geolocation.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripMapView.tsx",
+      "to": "src/utils/tripDates.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/main.tsx",
+      "to": "src/App.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/services/aiService.ts",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/services/aiService.ts",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/services/aiService.ts",
+      "to": "src/utils/taiwanTime.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/services/cloudSync.ts",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/compression.ts",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/exif.ts",
+      "to": "src/utils/geolocation.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/exportTripHtmlReport.ts",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/exportTripHtmlReport.ts",
+      "to": "src/utils/currencies.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/exportTripHtmlReport.ts",
+      "to": "src/utils/tripDates.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/tripDates.ts",
+      "to": "src/types.ts",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/utils/tripDates.ts",
+      "to": "src/utils/taiwanTime.ts",
+      "type": "EXTRACTED"
+    }
+  ]
+}

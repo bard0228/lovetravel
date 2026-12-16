@@ -1,10 +1,31 @@
-import React, { useRef, useState } from "react";
-import { Download, Upload, RefreshCw } from "lucide-react";
-import { Trip, ExpenseItem } from "../types";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  CheckCircle2,
+  Cloud,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Upload,
+  Wifi,
+  XCircle,
+} from "lucide-react";
+import { AiEngineConfig, AiThinkingMode, ExpenseItem, Trip } from "../types";
+import {
+  ConnectionTestResult,
+  DEFAULT_GEMINI_MODEL,
+  hasAnyAiKey,
+  loadAiConfig,
+  saveAiConfig,
+  testAiConnections,
+} from "../services/aiService";
 import { GlassModal } from "./GlassModal";
 
 interface SyncSettingsModalProps {
   isOpen: boolean;
+  initialTab?: "ai" | "sync";
   gasUrl: string;
   gasToken: string;
   trips: Trip[];
@@ -13,11 +34,19 @@ interface SyncSettingsModalProps {
   onSaveGasToken: (token: string) => void;
   onSyncNow: () => Promise<void>;
   onImportBackup: (trips: Trip[], expenses: ExpenseItem[]) => void;
+  onAiConfigSaved?: (config: AiEngineConfig) => void;
   onClose: () => void;
 }
 
+const THINKING_MODES: Array<{ value: AiThinkingMode; label: string; desc: string }> = [
+  { value: "fast", label: "Fast", desc: "極速" },
+  { value: "balance", label: "Balance", desc: "均衡" },
+  { value: "hard", label: "Hard", desc: "深度" },
+];
+
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   isOpen,
+  initialTab = "ai",
   gasUrl,
   gasToken,
   trips,
@@ -26,12 +55,78 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   onSaveGasToken,
   onSyncNow,
   onImportBackup,
+  onAiConfigSaved,
   onClose,
 }) => {
+  const [activeTab, setActiveTab] = useState<"ai" | "sync">(initialTab);
   const [urlInput, setUrlInput] = useState(gasUrl);
   const [tokenInput, setTokenInput] = useState(gasToken);
   const [isSyncing, setIsSyncing] = useState(false);
+
+  const [aiConfig, setAiConfig] = useState<AiEngineConfig>(() => loadAiConfig());
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [showOpenRouterKey, setShowOpenRouterKey] = useState(false);
+  const [isTesting, setIsTesting] = useState(false);
+  const [testResults, setTestResults] = useState<ConnectionTestResult[]>([]);
+  const [saveNotice, setSaveNotice] = useState("");
+
   const fileRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setActiveTab(initialTab);
+      setUrlInput(gasUrl);
+      setTokenInput(gasToken);
+      setAiConfig(loadAiConfig());
+      setTestResults([]);
+      setSaveNotice("");
+    }
+  }, [isOpen, initialTab, gasUrl, gasToken]);
+
+  const handleSaveAi = () => {
+    const normalized: AiEngineConfig = {
+      ...aiConfig,
+      geminiApiKey: aiConfig.geminiApiKey.trim(),
+      geminiModel: aiConfig.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+      openRouterApiKey: aiConfig.openRouterApiKey.trim(),
+    };
+    saveAiConfig(normalized);
+    setAiConfig(normalized);
+    onAiConfigSaved?.(normalized);
+    setSaveNotice("已儲存於本機裝置");
+    setTimeout(() => setSaveNotice(""), 2200);
+  };
+
+  const handleTestConnection = async () => {
+    const normalized: AiEngineConfig = {
+      ...aiConfig,
+      geminiApiKey: aiConfig.geminiApiKey.trim(),
+      geminiModel: aiConfig.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+      openRouterApiKey: aiConfig.openRouterApiKey.trim(),
+    };
+    saveAiConfig(normalized);
+    setAiConfig(normalized);
+    onAiConfigSaved?.(normalized);
+
+    if (!hasAnyAiKey(normalized)) {
+      setTestResults([
+        {
+          ok: false,
+          provider: "gemini",
+          model: normalized.geminiModel,
+          latencyMs: 0,
+          message: "請先輸入 Gemini API 或 OpenRouter API 金鑰",
+        },
+      ]);
+      return;
+    }
+
+    setIsTesting(true);
+    setTestResults([]);
+    const results = await testAiConnections(normalized);
+    setTestResults(results);
+    setIsTesting(false);
+  };
 
   const handleExportJson = () => {
     const payload = {
@@ -63,7 +158,9 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
           onImportBackup(p.trips, p.expenses);
           onClose();
         }
-      } catch {}
+      } catch {
+        // 略過格式不符的檔案
+      }
     };
     reader.readAsText(file);
     e.target.value = "";
@@ -77,60 +174,277 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
     setIsSyncing(false);
   };
 
+  const hasGemini = Boolean(aiConfig.geminiApiKey.trim());
+  const hasOpenRouter = Boolean(aiConfig.openRouterApiKey.trim());
+
   return (
-    <GlassModal isOpen={isOpen} title="雲端同步與備份" onClose={onClose}>
+    <GlassModal isOpen={isOpen} title="設定中心" onClose={onClose}>
       <div className="space-y-4">
-        <div className="space-y-2.5">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">GAS Live Sync URL</label>
-            <input
-              type="url"
-              placeholder="https://script.google.com/macros/s/.../exec"
-              value={urlInput}
-              onChange={(e) => setUrlInput(e.target.value)}
-              className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">同步金鑰（選填）</label>
-            <input
-              type="password"
-              placeholder="若 GAS 已設定 SYNC_TOKEN 請填入"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
-            />
-          </div>
+        {/* 分頁切換 */}
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-[14px] bg-slate-900/5 border border-white/80">
           <button
             type="button"
-            onClick={handleSync}
-            disabled={isSyncing}
-            className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm mt-1 flex items-center justify-center gap-2"
+            onClick={() => setActiveTab("ai")}
+            className={`min-h-[38px] rounded-[11px] text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === "ai"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
           >
-            <RefreshCw size={16} strokeWidth={2} className={isSyncing ? "animate-spin" : ""} />
-            <span>立即同步</span>
+            <Sparkles size={14} strokeWidth={2.2} />
+            <span>AI 辨識設定</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab("sync")}
+            className={`min-h-[38px] rounded-[11px] text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              activeTab === "sync"
+                ? "bg-white text-slate-900 shadow-sm"
+                : "text-slate-500 hover:text-slate-700"
+            }`}
+          >
+            <Cloud size={14} strokeWidth={2.2} />
+            <span>雲端同步與備份</span>
           </button>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/70">
-          <button
-            type="button"
-            onClick={handleExportJson}
-            className="lg-btn bg-white/80 border border-white text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
-          >
-            <Download size={15} strokeWidth={2} />
-            <span>匯出 JSON</span>
-          </button>
-          <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImportJson} />
-          <button
-            type="button"
-            onClick={() => fileRef.current?.click()}
-            className="lg-btn bg-white/80 border border-white text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
-          >
-            <Upload size={15} strokeWidth={2} />
-            <span>匯入還原</span>
-          </button>
-        </div>
+        {activeTab === "ai" ? (
+          <div className="space-y-3.5">
+            <p className="text-[11px] text-slate-500 leading-relaxed">
+              API 金鑰僅儲存在手機本機（localStorage），絕不上傳至雲端試算表。
+            </p>
+
+            {/* Gemini API 區塊 */}
+            <div className="space-y-2.5 p-3 rounded-[16px] bg-white/60 border border-white/90">
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Gemini API Key</label>
+                <div className="relative">
+                  <input
+                    type={showGeminiKey ? "text" : "password"}
+                    placeholder="AIzaSy..."
+                    value={aiConfig.geminiApiKey}
+                    onChange={(e) => setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))}
+                    className="w-full min-h-[44px] pl-3 pr-10 rounded-[12px] border border-slate-400/25 bg-white/85 text-xs text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowGeminiKey((v) => !v)}
+                    aria-label="顯示或隱藏 Gemini API Key"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                  >
+                    {showGeminiKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+
+              {hasGemini && (
+                <>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">
+                      Gemini 模型名稱
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={DEFAULT_GEMINI_MODEL}
+                      value={aiConfig.geminiModel}
+                      onChange={(e) => setAiConfig((prev) => ({ ...prev, geminiModel: e.target.value }))}
+                      className="w-full min-h-[42px] px-3 rounded-[12px] border border-slate-400/25 bg-white/85 text-xs text-slate-800 font-mono"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1.5">
+                      思考模式檔位
+                    </label>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {THINKING_MODES.map((m) => {
+                        const active = aiConfig.geminiThinkingMode === m.value;
+                        return (
+                          <button
+                            key={m.value}
+                            type="button"
+                            onClick={() =>
+                              setAiConfig((prev) => ({ ...prev, geminiThinkingMode: m.value }))
+                            }
+                            className={`min-h-[40px] rounded-[11px] border text-xs font-bold flex flex-col items-center justify-center transition-all ${
+                              active
+                                ? "bg-[#5b8270] text-white border-[#5b8270] shadow-sm"
+                                : "bg-white/80 text-slate-700 border-slate-200/90"
+                            }`}
+                          >
+                            <span>{m.label}</span>
+                            <span
+                              className={`text-[10px] font-medium ${
+                                active ? "text-white/85" : "text-slate-400"
+                              }`}
+                            >
+                              {m.desc}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* OpenRouter API 區塊 */}
+            <div className="space-y-2 p-3 rounded-[16px] bg-white/60 border border-white/90">
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="text-xs font-bold text-slate-700">OpenRouter API Key</label>
+                  <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200/70">
+                    自動使用 Free 視覺模型
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type={showOpenRouterKey ? "text" : "password"}
+                    placeholder="sk-or-v1-..."
+                    value={aiConfig.openRouterApiKey}
+                    onChange={(e) =>
+                      setAiConfig((prev) => ({ ...prev, openRouterApiKey: e.target.value }))
+                    }
+                    className="w-full min-h-[44px] pl-3 pr-10 rounded-[12px] border border-slate-400/25 bg-white/85 text-xs text-slate-800"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowOpenRouterKey((v) => !v)}
+                    aria-label="顯示或隱藏 OpenRouter API Key"
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                  >
+                    {showOpenRouterKey ? <EyeOff size={15} /> : <Eye size={15} />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* 雙引擎都填時的優先順序 */}
+            {hasGemini && hasOpenRouter && (
+              <div className="flex items-center justify-between px-3 py-2 rounded-[13px] bg-white/60 border border-white/90">
+                <span className="text-xs font-semibold text-slate-600">預設優先引擎（失敗自動切換）</span>
+                <div className="flex gap-1">
+                  {(["gemini", "openrouter"] as const).map((p) => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => setAiConfig((prev) => ({ ...prev, preferredProvider: p }))}
+                      className={`px-2.5 py-1 rounded-[9px] text-[11px] font-bold ${
+                        aiConfig.preferredProvider === p
+                          ? "bg-slate-800 text-white"
+                          : "bg-white/80 text-slate-600"
+                      }`}
+                    >
+                      {p === "gemini" ? "Gemini" : "OpenRouter"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* 測試結果區 */}
+            {testResults.length > 0 && (
+              <div className="space-y-1.5">
+                {testResults.map((r, i) => (
+                  <div
+                    key={`${r.provider}_${i}`}
+                    className={`px-3 py-2 rounded-[12px] text-xs flex items-start gap-2 border ${
+                      r.ok
+                        ? "bg-emerald-50/90 text-emerald-800 border-emerald-200"
+                        : "bg-rose-50/90 text-rose-800 border-rose-200"
+                    }`}
+                  >
+                    {r.ok ? (
+                      <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                    ) : (
+                      <XCircle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                    )}
+                    <span className="leading-snug break-all">{r.message}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* 操作按鈕 */}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleTestConnection}
+                disabled={isTesting}
+                className="lg-btn bg-white/85 border border-white text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                {isTesting ? (
+                  <Loader2 size={15} className="animate-spin" />
+                ) : (
+                  <Wifi size={15} strokeWidth={2.2} />
+                )}
+                <span>{isTesting ? "測試中..." : "連線測試"}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveAi}
+                className="lg-btn bg-[#5b8270] text-white font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <span>{saveNotice || "儲存設定"}</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="space-y-2.5">
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">GAS Live Sync URL</label>
+                <input
+                  type="url"
+                  placeholder="https://script.google.com/macros/s/.../exec"
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">同步金鑰（選填）</label>
+                <input
+                  type="password"
+                  placeholder="若 GAS 已設定 SYNC_TOKEN 請填入"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-xs text-slate-800"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleSync}
+                disabled={isSyncing}
+                className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm mt-1 flex items-center justify-center gap-2"
+              >
+                <RefreshCw size={16} strokeWidth={2} className={isSyncing ? "animate-spin" : ""} />
+                <span>立即同步</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/70">
+              <button
+                type="button"
+                onClick={handleExportJson}
+                className="lg-btn bg-white/80 border border-white text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Download size={15} strokeWidth={2} />
+                <span>匯出 JSON</span>
+              </button>
+              <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={handleImportJson} />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="lg-btn bg-white/80 border border-white text-slate-800 font-bold text-xs flex items-center justify-center gap-1.5"
+              >
+                <Upload size={15} strokeWidth={2} />
+                <span>匯入還原</span>
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </GlassModal>
   );

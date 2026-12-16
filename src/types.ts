@@ -58,3 +58,40 @@ export interface BackupPayload {
   expenses: ExpenseItem[];
   exchangeRates?: Record<string, number>;
 }
+
+export type AiThinkingMode = "fast" | "balance" | "hard";
+export type AiEngineProvider = "gemini" | "openrouter";
+
+export interface AiEngineConfig {
+  geminiApiKey: string;
+  geminiModel: string;
+  geminiThinkingMode: AiThinkingMode;
+  openRouterApiKey: string;
+  preferredProvider: AiEngineProvider;
+}
+
+export interface PendingAiDraft {
+  id: string;
+  tripId: string;
+  images: CompressedImage[];
+  coordinates?: string;
+  singleMode: boolean;
+  status: "analyzing" | "failed";
+  errorMessage?: string;
+  createdAt: number;
+}
+
+export interface LoveTravelAndroidBridge {
+  isCompanionApp?: () => boolean;
+  closeQuickAdd?: () => void;
+  startBackgroundAnalysis?: (payloadJson: string) => void;
+  consumePendingResults?: () => string;
+  showNotification?: (title: string, body: string) => void;
+}
+
+declare global {
+  interface Window {
+    LoveTravelAndroid?: LoveTravelAndroidBridge;
+  }
+}
+

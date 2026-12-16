@@ -13,9 +13,16 @@ import {
   SlidersHorizontal,
   Trash2,
   Plane,
+  RefreshCw,
+  Sparkles,
   X,
 } from "lucide-react";
-import { CategoryType, ExpenseItem, Trip } from "./types";
+import { CategoryType, ExpenseItem, PendingAiDraft, Trip } from "./types";
+import {
+  analyzeReceiptImages,
+  buildExpensesFromAiResult,
+  loadAiConfig,
+} from "./services/aiService";
 import {
   fetchLiveExchangeRates,
   formatForeign,
@@ -52,10 +59,12 @@ import { CATEGORY_COLORS, CATEGORY_LIST, CategoryIcon } from "./components/Categ
 import { TripMapView } from "./components/TripMapView";
 import { StatsView } from "./components/StatsView";
 import { TripFormModal } from "./components/TripFormModal";
-import { ExpenseFormModal } from "./components/ExpenseFormModal";
+import { AutoAnalyzeRequest, ExpenseFormModal } from "./components/ExpenseFormModal";
 import { ExpenseDetailModal } from "./components/ExpenseDetailModal";
 import { SyncSettingsModal } from "./components/SyncSettingsModal";
 import { ConfirmDeleteModal } from "./components/ConfirmDeleteModal";
+
+const KEY_PENDING_DRAFTS = "lovetravel_pending_ai_drafts_v1";
 
 type ViewMode = "welcome" | "catalog" | "main";
 type MainTab = "list" | "map" | "stats";
@@ -79,6 +88,11 @@ export default function App() {
   const [categoryFilter, setCategoryFilter] = useState<CategoryType | null>(null);
   const [expandedDates, setExpandedDates] = useState<Record<string, boolean>>({});
 
+  const isQuickAddMode = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return new URLSearchParams(window.location.search).get("mode") === "quickadd";
+  }, []);
+
   const [isTripModalOpen, setIsTripModalOpen] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [pendingDeleteTrip, setPendingDeleteTrip] = useState<Trip | null>(null);
@@ -86,27 +100,104 @@ export default function App() {
   const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
   const [detailExpense, setDetailExpense] = useState<ExpenseItem | null>(null);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
+  const [syncModalTab, setSyncModalTab] = useState<"ai" | "sync">("ai");
+  const [pendingDrafts, setPendingDrafts] = useState<PendingAiDraft[]>([]);
+  const [toastNotice, setToastNotice] = useState<{ title: string; body: string; tone?: "ok" | "err" } | null>(null);
 
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const tripsRef = useRef<Trip[]>([]);
+  const expensesRef = useRef<ExpenseItem[]>([]);
+  const ratesRef = useRef<Record<string, number>>(rates);
+
+  useEffect(() => {
+    tripsRef.current = trips;
+  }, [trips]);
+
+  useEffect(() => {
+    expensesRef.current = expenses;
+  }, [expenses]);
+
+  useEffect(() => {
+    ratesRef.current = rates;
+  }, [rates]);
+
+  // QuickAdd 透明毛玻璃模式樣式
+  useEffect(() => {
+    if (!isQuickAddMode) return;
+    document.documentElement.style.background = "transparent";
+    document.body.style.background = "transparent";
+    setIsExpenseModalOpen(true);
+    return () => {
+      document.documentElement.style.background = "";
+      document.body.style.background = "";
+    };
+  }, [isQuickAddMode]);
+
+  const showSummaryNotification = (title: string, body: string, tone: "ok" | "err" = "ok") => {
+    setToastNotice({ title, body, tone });
+    setTimeout(() => {
+      setToastNotice((prev) => (prev?.body === body ? null : prev));
+    }, 6000);
+
+    try {
+      if (window.LoveTravelAndroid?.showNotification) {
+        window.LoveTravelAndroid.showNotification(title, body);
+        return;
+      }
+      if (typeof Notification !== "undefined") {
+        if (Notification.permission === "granted") {
+          new Notification(title, { body, icon: "./icon-192.png" });
+        } else if (Notification.permission === "default") {
+          Notification.requestPermission().then((perm) => {
+            if (perm === "granted") {
+              new Notification(title, { body, icon: "./icon-192.png" });
+            }
+          });
+        }
+      }
+    } catch {
+      // 瀏覽器不支援通知時維持 Toast 提示
+    }
+  };
 
   // 初始化資料與即時匯率
   useEffect(() => {
     let mounted = true;
     (async () => {
       await requestPersistentStorage();
-      const [localTrips, localExpenses, localRates, seed] = await Promise.all([
+      const [localTrips, localExpenses, localRates, localDrafts, seed] = await Promise.all([
         getLocalDbItem<Trip[]>(KEY_TRIPS, []),
         getLocalDbItem<ExpenseItem[]>(KEY_EXPENSES, []),
         getLocalDbItem<Record<string, number>>(KEY_RATES),
+        getLocalDbItem<PendingAiDraft[]>(KEY_PENDING_DRAFTS, []),
         fetchSeedData(),
       ]);
 
       let mergedTrips = mergeTrips(localTrips || [], seed?.trips || []);
       let mergedExpenses = mergeExpenses(localExpenses || [], seed?.expenses || []);
+      let mergedDrafts = Array.isArray(localDrafts) ? localDrafts : [];
+
+      // 匯入 Android 伴侶 App 背景 Service 完成的消費或失敗草稿
+      try {
+        const pendingJson = window.LoveTravelAndroid?.consumePendingResults?.();
+        if (pendingJson) {
+          const parsed = JSON.parse(pendingJson);
+          if (Array.isArray(parsed.expenses) && parsed.expenses.length > 0) {
+            mergedExpenses = mergeExpenses(mergedExpenses, parsed.expenses);
+            await setLocalDbItem(KEY_EXPENSES, mergedExpenses);
+          }
+          if (Array.isArray(parsed.failedDrafts) && parsed.failedDrafts.length > 0) {
+            mergedDrafts = [...parsed.failedDrafts, ...mergedDrafts];
+            await setLocalDbItem(KEY_PENDING_DRAFTS, mergedDrafts);
+          }
+        }
+      } catch {
+        // 忽略格式異常的暫存佇列
+      }
 
       const activeGas = localStorage.getItem(KEY_GAS_URL) || DEFAULT_GAS_URL;
       const activeToken = localStorage.getItem(KEY_GAS_TOKEN) || "";
-      if (activeGas) {
+      if (activeGas && !isQuickAddMode) {
         const remote = await pullFromGas(activeGas, activeToken);
         if (remote) {
           mergedTrips = mergeTrips(mergedTrips, remote.trips);
@@ -117,6 +208,7 @@ export default function App() {
       if (!mounted) return;
       setTrips(mergedTrips);
       setExpenses(mergedExpenses);
+      setPendingDrafts(mergedDrafts);
       if (localRates) setRates(localRates);
 
       const ongoing = getPrimaryOngoingTrip(mergedTrips);
@@ -137,15 +229,16 @@ export default function App() {
     return () => {
       mounted = false;
     };
-  }, []);
+  }, [isQuickAddMode]);
 
   // Android 12 Edge Overscroll Stretch
   useEffect(() => {
+    if (isQuickAddMode) return;
     return attachAndroidEdgeStretch(
       document.scrollingElement as HTMLElement | null,
       document.querySelector("#app-shell") as HTMLElement | null
     );
-  }, [ready]);
+  }, [ready, isQuickAddMode]);
 
   const persistAll = async (nextTrips: Trip[], nextExpenses: ExpenseItem[]) => {
     setTrips(nextTrips);
@@ -157,6 +250,106 @@ export default function App() {
     if (gasUrl) {
       pushToGas(gasUrl, nextTrips, nextExpenses, gasToken);
     }
+  };
+
+  const persistDrafts = async (nextDrafts: PendingAiDraft[]) => {
+    setPendingDrafts(nextDrafts);
+    await setLocalDbItem(KEY_PENDING_DRAFTS, nextDrafts);
+  };
+
+  const runWebBackgroundAnalysis = async (draft: PendingAiDraft) => {
+    const targetTrip =
+      tripsRef.current.find((t) => t.id === draft.tripId) || tripsRef.current[0];
+    const defaultCurrency = targetTrip?.defaultCurrency || "JPY";
+    try {
+      const result = await analyzeReceiptImages({
+        config: loadAiConfig(),
+        images: draft.images,
+        defaultCurrency,
+        singleMode: draft.singleMode,
+        existingCoordinates: draft.coordinates,
+      });
+      const created = buildExpensesFromAiResult({
+        result,
+        tripId: draft.tripId,
+        images: draft.images,
+        rates: ratesRef.current,
+        resolvedCoordinates: draft.coordinates,
+        singleMode: draft.singleMode,
+      });
+      const nextExpenses = mergeExpenses(expensesRef.current, created);
+      await persistAll(tripsRef.current, nextExpenses);
+      setPendingDrafts((prev) => {
+        const filtered = prev.filter((d) => d.id !== draft.id);
+        setLocalDbItem(KEY_PENDING_DRAFTS, filtered);
+        return filtered;
+      });
+      showSummaryNotification("旅記 AI 記帳完成", result.summary, "ok");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      setPendingDrafts((prev) => {
+        const updated = prev.map((d) =>
+          d.id === draft.id ? { ...d, status: "failed" as const, errorMessage: msg } : d
+        );
+        setLocalDbItem(KEY_PENDING_DRAFTS, updated);
+        return updated;
+      });
+      showSummaryNotification("旅記 AI 辨識失敗", `已保留照片草稿，進 App 可重試：${msg}`, "err");
+    }
+  };
+
+  const handleStartAutoAnalyze = (request: AutoAnalyzeRequest) => {
+    const aiConfig = loadAiConfig();
+    const targetTrip =
+      tripsRef.current.find((t) => t.id === request.tripId) || tripsRef.current[0];
+
+    // 若處於 Android 伴侶 App 內，交由原生 Foreground Service 保活背景執行
+    if (window.LoveTravelAndroid?.startBackgroundAnalysis) {
+      const payload = {
+        draftId: `draft_${Date.now()}`,
+        tripId: request.tripId,
+        defaultCurrency: targetTrip?.defaultCurrency || "JPY",
+        singleMode: request.singleMode,
+        coordinates: request.coordinates || "",
+        images: request.images,
+        aiConfig,
+        rates: ratesRef.current,
+        gasUrl,
+        gasToken,
+      };
+      window.LoveTravelAndroid.startBackgroundAnalysis(JSON.stringify(payload));
+      if (isQuickAddMode) {
+        window.LoveTravelAndroid.closeQuickAdd?.();
+      }
+      return;
+    }
+
+    // 純 Web PWA：立即關閉視窗並於背景執行分析
+    const draft: PendingAiDraft = {
+      id: `draft_${Date.now()}`,
+      tripId: request.tripId,
+      images: request.images,
+      coordinates: request.coordinates,
+      singleMode: request.singleMode,
+      status: "analyzing",
+      createdAt: Date.now(),
+    };
+    const nextDrafts = [draft, ...pendingDrafts];
+    persistDrafts(nextDrafts);
+    showSummaryNotification("背景分析中", `正在分析 ${request.images.length} 張照片，完成後將通知您`, "ok");
+    void runWebBackgroundAnalysis(draft);
+  };
+
+  const handleRetryDraft = (draft: PendingAiDraft) => {
+    const updated = pendingDrafts.map((d) =>
+      d.id === draft.id ? { ...d, status: "analyzing" as const, errorMessage: undefined } : d
+    );
+    persistDrafts(updated);
+    void runWebBackgroundAnalysis({ ...draft, status: "analyzing", errorMessage: undefined });
+  };
+
+  const handleDeleteDraft = (draftId: string) => {
+    persistDrafts(pendingDrafts.filter((d) => d.id !== draftId));
   };
 
   const navigateView = (next: ViewMode, dir: "left" | "right", pushHistory = true) => {
@@ -358,6 +551,9 @@ export default function App() {
   };
 
   if (!ready) {
+    if (isQuickAddMode) {
+      return <div className="min-h-dvh bg-transparent" />;
+    }
     return (
       <>
         <div className="lg-ambient-bg" />
@@ -365,6 +561,65 @@ export default function App() {
           旅記
         </div>
       </>
+    );
+  }
+
+  // Android 伴侶 App 通知下拉快速按鈕：透明背景直接開啟新增消費視窗
+  if (isQuickAddMode) {
+    const activeTrip = currentTrip || trips[0];
+    return (
+      <div className="min-h-dvh bg-transparent">
+        {activeTrip && (
+          <ExpenseFormModal
+            isOpen={isExpenseModalOpen}
+            trip={activeTrip}
+            trips={trips}
+            rates={rates}
+            onClose={() => {
+              setIsExpenseModalOpen(false);
+              window.LoveTravelAndroid?.closeQuickAdd?.();
+            }}
+            onSave={async (exp) => {
+              await handleSaveExpense(exp);
+              window.LoveTravelAndroid?.showNotification?.(
+                "旅記已記帳",
+                `${exp.title}・${exp.originalCurrency} ${exp.originalAmount.toLocaleString()}`
+              );
+              window.LoveTravelAndroid?.closeQuickAdd?.();
+            }}
+            onStartAutoAnalyze={handleStartAutoAnalyze}
+            onOpenAiSettings={() => {
+              setSyncModalTab("ai");
+              setIsSyncModalOpen(true);
+            }}
+          />
+        )}
+        <SyncSettingsModal
+          isOpen={isSyncModalOpen}
+          initialTab={syncModalTab}
+          gasUrl={gasUrl}
+          gasToken={gasToken}
+          trips={trips}
+          expenses={expenses}
+          onSaveGasUrl={(url) => {
+            setGasUrl(url);
+            localStorage.setItem(KEY_GAS_URL, url);
+          }}
+          onSaveGasToken={(token) => {
+            setGasToken(token);
+            localStorage.setItem(KEY_GAS_TOKEN, token);
+          }}
+          onSyncNow={handleSyncNow}
+          onImportBackup={async (t, e) => {
+            await persistAll(t, e);
+            if (t[0]) setCurrentTripId(t[0].id);
+          }}
+          onClose={() => {
+            setIsSyncModalOpen(false);
+            setIsExpenseModalOpen(true);
+          }}
+        />
+      </div>
     );
   }
 
@@ -376,12 +631,93 @@ export default function App() {
     <>
       <div className="lg-ambient-bg" />
 
+      {toastNotice &&
+        createPortal(
+          <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[120] w-[calc(100%-32px)] max-w-[398px]">
+            <div
+              className={`lg-glass px-3.5 py-2.5 rounded-[16px] shadow-lg border flex items-start gap-2.5 ${
+                toastNotice.tone === "err"
+                  ? "bg-rose-50/95 border-rose-200 text-rose-900"
+                  : "bg-white/95 border-white text-slate-800"
+              }`}
+            >
+              <Sparkles
+                size={16}
+                className={`shrink-0 mt-0.5 ${
+                  toastNotice.tone === "err" ? "text-rose-600" : "text-[#5b8270]"
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="text-xs font-extrabold">{toastNotice.title}</div>
+                <div className="text-[11px] opacity-85 leading-snug break-words">{toastNotice.body}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastNotice(null)}
+                aria-label="關閉通知"
+                className="text-slate-400 hover:text-slate-600 p-0.5"
+              >
+                <X size={14} />
+              </button>
+            </div>
+          </div>,
+          document.body
+        )}
+
       <main
         id="app-shell"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
         className="w-full max-w-[430px] min-h-dvh mx-auto px-4 pt-4 pb-32 relative overflow-x-hidden"
       >
+        {pendingDrafts.length > 0 && (
+          <div className="mb-3 space-y-2">
+            {pendingDrafts.map((draft) => (
+              <div
+                key={draft.id}
+                className={`lg-glass px-3 py-2.5 rounded-[16px] border flex items-center justify-between gap-2 ${
+                  draft.status === "failed"
+                    ? "bg-rose-50/85 border-rose-200/80"
+                    : "bg-white/80 border-white"
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
+                    <Sparkles size={13} className="text-[#5b8270]" />
+                    <span>
+                      {draft.status === "analyzing"
+                        ? `AI 背景分析中（${draft.images.length} 張照片）`
+                        : `AI 辨識失敗草稿（${draft.images.length} 張照片）`}
+                    </span>
+                  </div>
+                  {draft.errorMessage && (
+                    <p className="text-[11px] text-rose-700 truncate mt-0.5">{draft.errorMessage}</p>
+                  )}
+                </div>
+                {draft.status === "failed" && (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => handleRetryDraft(draft)}
+                      className="px-2.5 py-1 rounded-lg bg-[#5b8270] text-white text-[11px] font-bold flex items-center gap-1"
+                    >
+                      <RefreshCw size={11} />
+                      <span>重試</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDraft(draft.id)}
+                      aria-label="刪除草稿"
+                      className="p-1.5 rounded-lg bg-white/80 text-slate-500"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
         {/* View 1: Welcome */}
         {view === "welcome" && (
           <section key="view-welcome" className={`min-h-[calc(100dvh-110px)] flex flex-col justify-center items-center gap-8 relative ${viewAnimClass}`}>
@@ -866,10 +1202,16 @@ export default function App() {
         <ExpenseFormModal
           isOpen={isExpenseModalOpen}
           trip={currentTrip}
+          trips={trips}
           rates={rates}
           editingExpense={editingExpense}
           onClose={() => setIsExpenseModalOpen(false)}
           onSave={handleSaveExpense}
+          onStartAutoAnalyze={handleStartAutoAnalyze}
+          onOpenAiSettings={() => {
+            setSyncModalTab("ai");
+            setIsSyncModalOpen(true);
+          }}
         />
       )}
 
@@ -885,6 +1227,7 @@ export default function App() {
 
       <SyncSettingsModal
         isOpen={isSyncModalOpen}
+        initialTab={syncModalTab}
         gasUrl={gasUrl}
         gasToken={gasToken}
         trips={trips}

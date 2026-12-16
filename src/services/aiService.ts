@@ -1,0 +1,682 @@
+import {
+  AiEngineConfig,
+  AiEngineProvider,
+  AiThinkingMode,
+  CategoryType,
+  CompressedImage,
+  ExpenseItem,
+  PaymentMethod,
+} from "../types";
+import { SUPPORTED_CURRENCIES } from "../utils/currencies";
+import { getTaiwanTimeInfo } from "../utils/taiwanTime";
+
+export const KEY_AI_CONFIG = "lovetravel_ai_config_v1";
+
+export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
+
+export const OPENROUTER_FREE_VISION_MODELS = [
+  "google/gemma-3-27b-it:free",
+  "qwen/qwen2.5-vl-72b-instruct:free",
+  "meta-llama/llama-3.2-11b-vision-instruct:free",
+  "openrouter/free",
+] as const;
+
+export const DEFAULT_AI_CONFIG: AiEngineConfig = {
+  geminiApiKey: "",
+  geminiModel: DEFAULT_GEMINI_MODEL,
+  geminiThinkingMode: "balance",
+  openRouterApiKey: "",
+  preferredProvider: "gemini",
+};
+
+export function loadAiConfig(): AiEngineConfig {
+  try {
+    const raw = localStorage.getItem(KEY_AI_CONFIG);
+    if (!raw) return { ...DEFAULT_AI_CONFIG };
+    const parsed = JSON.parse(raw);
+    return {
+      geminiApiKey: typeof parsed.geminiApiKey === "string" ? parsed.geminiApiKey : "",
+      geminiModel:
+        typeof parsed.geminiModel === "string" && parsed.geminiModel.trim()
+          ? parsed.geminiModel.trim()
+          : DEFAULT_GEMINI_MODEL,
+      geminiThinkingMode:
+        parsed.geminiThinkingMode === "fast" ||
+        parsed.geminiThinkingMode === "balance" ||
+        parsed.geminiThinkingMode === "hard"
+          ? parsed.geminiThinkingMode
+          : "balance",
+      openRouterApiKey: typeof parsed.openRouterApiKey === "string" ? parsed.openRouterApiKey : "",
+      preferredProvider: parsed.preferredProvider === "openrouter" ? "openrouter" : "gemini",
+    };
+  } catch {
+    return { ...DEFAULT_AI_CONFIG };
+  }
+}
+
+export function saveAiConfig(config: AiEngineConfig): void {
+  const normalized: AiEngineConfig = {
+    geminiApiKey: config.geminiApiKey.trim(),
+    geminiModel: config.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+    geminiThinkingMode: config.geminiThinkingMode,
+    openRouterApiKey: config.openRouterApiKey.trim(),
+    preferredProvider: config.preferredProvider,
+  };
+  localStorage.setItem(KEY_AI_CONFIG, JSON.stringify(normalized));
+}
+
+export function hasAnyAiKey(config: AiEngineConfig): boolean {
+  return Boolean(config.geminiApiKey.trim() || config.openRouterApiKey.trim());
+}
+
+export function getThinkingBudgetForMode(mode: AiThinkingMode): number {
+  switch (mode) {
+    case "fast":
+      return 0;
+    case "hard":
+      return 8192;
+    case "balance":
+    default:
+      return 2048;
+  }
+}
+
+export function buildGeminiGenerationConfig(
+  mode: AiThinkingMode,
+  includeThinking = true
+): Record<string, unknown> {
+  const base: Record<string, unknown> = {
+    temperature: mode === "hard" ? 0.2 : 0.1,
+    responseMimeType: "application/json",
+  };
+  if (includeThinking) {
+    base.thinkingConfig = {
+      thinkingBudget: getThinkingBudgetForMode(mode),
+    };
+  }
+  return base;
+}
+
+export interface ConnectionTestResult {
+  ok: boolean;
+  provider: AiEngineProvider;
+  model: string;
+  latencyMs: number;
+  message: string;
+}
+
+async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionTestResult> {
+  const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+  const apiKey = config.geminiApiKey.trim();
+  const start = Date.now();
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+  const sendReq = async (includeThinking: boolean) => {
+    const body: Record<string, unknown> = {
+      contents: [{ role: "user", parts: [{ text: "Reply OK" }] }],
+      generationConfig: {
+        maxOutputTokens: 16,
+        ...(includeThinking
+          ? { thinkingConfig: { thinkingBudget: getThinkingBudgetForMode(config.geminiThinkingMode) } }
+          : {}),
+      },
+    };
+    return fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  };
+
+  try {
+    let res = await sendReq(true);
+    if (res.status === 400) {
+      const errText = await res.text();
+      if (/thinking/i.test(errText)) {
+        res = await sendReq(false);
+      } else {
+        return {
+          ok: false,
+          provider: "gemini",
+          model,
+          latencyMs: Date.now() - start,
+          message: `Gemini 請求錯誤 (400)：${extractErrorMessage(errText)}`,
+        };
+      }
+    }
+
+    const latencyMs = Date.now() - start;
+    if (!res.ok) {
+      const errText = await res.text();
+      return {
+        ok: false,
+        provider: "gemini",
+        model,
+        latencyMs,
+        message: `Gemini 連線失敗 (${res.status})：${extractErrorMessage(errText)}`,
+      };
+    }
+
+    return {
+      ok: true,
+      provider: "gemini",
+      model,
+      latencyMs,
+      message: `Gemini 連線成功（${model}・${config.geminiThinkingMode.toUpperCase()}・${latencyMs}ms）`,
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      provider: "gemini",
+      model,
+      latencyMs: Date.now() - start,
+      message: `Gemini 網路異常：${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+}
+
+async function testOpenRouterConnection(config: AiEngineConfig): Promise<ConnectionTestResult> {
+  const apiKey = config.openRouterApiKey.trim();
+  const start = Date.now();
+  let lastError = "無法連線至 OpenRouter 免費模型";
+
+  for (const model of OPENROUTER_FREE_VISION_MODELS) {
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${apiKey}`,
+          "HTTP-Referer": "https://bard0228.github.io/lovetravel/",
+          "X-Title": "LoveTravel Ledger",
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 16,
+          messages: [{ role: "user", content: "Reply OK" }],
+        }),
+      });
+
+      const latencyMs = Date.now() - start;
+      if (res.ok) {
+        return {
+          ok: true,
+          provider: "openrouter",
+          model,
+          latencyMs,
+          message: `OpenRouter 連線成功（${model}・${latencyMs}ms）`,
+        };
+      }
+
+      const errText = await res.text();
+      lastError = `(${res.status}) ${extractErrorMessage(errText)}`;
+      if (res.status === 401 || res.status === 403) {
+        return {
+          ok: false,
+          provider: "openrouter",
+          model,
+          latencyMs,
+          message: `OpenRouter 金鑰無效或權限不足：${lastError}`,
+        };
+      }
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+
+  return {
+    ok: false,
+    provider: "openrouter",
+    model: OPENROUTER_FREE_VISION_MODELS[0],
+    latencyMs: Date.now() - start,
+    message: `OpenRouter 連線失敗：${lastError}`,
+  };
+}
+
+export async function testAiConnections(config: AiEngineConfig): Promise<ConnectionTestResult[]> {
+  const results: ConnectionTestResult[] = [];
+  if (config.geminiApiKey.trim()) {
+    results.push(await testGeminiConnection(config));
+  }
+  if (config.openRouterApiKey.trim()) {
+    results.push(await testOpenRouterConnection(config));
+  }
+  return results;
+}
+
+function extractErrorMessage(raw: string): string {
+  try {
+    const parsed = JSON.parse(raw);
+    const msg = parsed?.error?.message || parsed?.message || raw;
+    return String(msg).slice(0, 140);
+  } catch {
+    return raw.slice(0, 140) || "未知錯誤";
+  }
+}
+
+export interface AiParsedExpenseLine {
+  title: string;
+  category: CategoryType;
+  originalAmount: number;
+  originalCurrency: string;
+  merchant?: string;
+  date?: string;
+  time?: string;
+  paymentMethod?: PaymentMethod;
+  notes?: string;
+  matchedImageIndices?: number[];
+}
+
+export interface AiReceiptAnalysisResult {
+  items: AiParsedExpenseLine[];
+  imageTypes: Array<"receipt" | "item">;
+  inferredCoordinates?: string;
+  summary: string;
+  providerUsed?: AiEngineProvider;
+  modelUsed?: string;
+}
+
+const VALID_CATEGORIES: CategoryType[] = ["機票", "交通", "住宿", "吃喝", "購物", "其他"];
+const VALID_PAYMENTS: PaymentMethod[] = ["信用卡", "現金", "行動支付", "其他"];
+
+function buildReceiptPrompt(params: {
+  defaultCurrency: string;
+  todayStr: string;
+  singleMode: boolean;
+  existingCoordinates?: string;
+  imageCount: number;
+}): string {
+  const modeRule = params.singleMode
+    ? "請將所有照片與商品彙總為「單筆消費」（items 陣列長度為 1），title 填寫代表性的消費名稱，originalAmount 填寫總金額。"
+    : "請將收據／發票上的每個獨立購買商品逐項拆解為獨立的消費項目（items 陣列每項代表一個商品，嚴禁合併為單一超市採購）。若無法辨識細項才合併為一筆。";
+
+  const coordRule = params.existingCoordinates
+    ? `已取得裝置或 EXIF 座標（${params.existingCoordinates}），inferredCoordinates 可留空字串。`
+    : "目前無座標，請盡量根據收據上的商家名稱與分店地址推估 WGS 84 經緯度，格式為 \"lat, lng\"（例如 \"35.6812, 139.7671\"）；若無法判斷則回傳空字串。";
+
+  return [
+    "你是旅遊記帳 AI 助手。請分析附上的圖片（可能是收據、發票或實物照片，共 " + params.imageCount + " 張，索引從 0 開始），並嚴格只回傳 JSON 物件，不要加任何 markdown 說明。",
+    modeRule,
+    coordRule,
+    `預設幣別：${params.defaultCurrency}（若圖片上有明確幣別如 JPY/USD/KRW/TWD/EUR/HKD/THB/SGD/GBP/AUD/CNY 請以圖片為準）。`,
+    `預設日期：${params.todayStr}（格式 YYYY-MM-DD，若收據有明確日期時間請以收據為準）。`,
+    "category 必須是以下之一：機票、交通、住宿、吃喝、購物、其他。",
+    "paymentMethod 必須是以下之一：信用卡、現金、行動支付、其他。",
+    "imageTypes 長度必須等於圖片張數，每個元素為 \"receipt\"（發票/收據）或 \"item\"（商品/食物實拍）。",
+    "JSON 結構如下：",
+    JSON.stringify({
+      items: [
+        {
+          title: "品項名稱（繁體中文）",
+          category: "吃喝",
+          originalAmount: 1200,
+          originalCurrency: params.defaultCurrency,
+          merchant: "商家名稱",
+          date: params.todayStr,
+          time: "14:30",
+          paymentMethod: "信用卡",
+          notes: "簡短備註（可留空）",
+          matchedImageIndices: [0],
+        },
+      ],
+      imageTypes: ["receipt"],
+      inferredCoordinates: "",
+      summary: "簡短通知摘要，例如：已記帳 3 筆・合計 JPY 2,480（羅森超商）",
+    }),
+  ].join("\n");
+}
+
+function stripDataUrlPrefix(dataUrl: string): { mimeType: string; base64: string } {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+  if (match) {
+    return { mimeType: match[1], base64: match[2] };
+  }
+  return { mimeType: "image/jpeg", base64: dataUrl };
+}
+
+export function parseAiExpenseResponse(
+  rawText: string,
+  fallbackCurrency: string,
+  imageCount: number
+): AiReceiptAnalysisResult {
+  let cleaned = rawText.trim();
+  const fenced = cleaned.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fenced) cleaned = fenced[1].trim();
+  const firstBrace = cleaned.indexOf("{");
+  const lastBrace = cleaned.lastIndexOf("}");
+  if (firstBrace !== -1 && lastBrace > firstBrace) {
+    cleaned = cleaned.slice(firstBrace, lastBrace + 1);
+  }
+
+  const parsed = JSON.parse(cleaned);
+  const rawItems = Array.isArray(parsed.items) ? parsed.items : [];
+  const todayStr = getTaiwanTimeInfo().dateStr;
+
+  const items: AiParsedExpenseLine[] = rawItems
+    .map((it: Record<string, unknown>) => {
+      const cat = VALID_CATEGORIES.includes(it.category as CategoryType)
+        ? (it.category as CategoryType)
+        : "其他";
+      const pm = VALID_PAYMENTS.includes(it.paymentMethod as PaymentMethod)
+        ? (it.paymentMethod as PaymentMethod)
+        : "信用卡";
+      const amt = Number(it.originalAmount);
+      const curr =
+        typeof it.originalCurrency === "string" && it.originalCurrency.trim()
+          ? it.originalCurrency.trim().toUpperCase()
+          : fallbackCurrency;
+      return {
+        title: String(it.title || "").trim() || "未命名消費",
+        category: cat,
+        originalAmount: Number.isFinite(amt) && amt >= 0 ? amt : 0,
+        originalCurrency: curr,
+        merchant: typeof it.merchant === "string" ? it.merchant.trim() || undefined : undefined,
+        date:
+          typeof it.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(it.date.trim())
+            ? it.date.trim()
+            : todayStr,
+        time:
+          typeof it.time === "string" && /^\d{2}:\d{2}$/.test(it.time.trim())
+            ? it.time.trim()
+            : undefined,
+        paymentMethod: pm,
+        notes: typeof it.notes === "string" ? it.notes.trim() || undefined : undefined,
+        matchedImageIndices: Array.isArray(it.matchedImageIndices)
+          ? it.matchedImageIndices
+              .map((n: unknown) => Number(n))
+              .filter((n: number) => Number.isInteger(n) && n >= 0 && n < imageCount)
+          : undefined,
+      };
+    })
+    .filter((it: AiParsedExpenseLine) => Boolean(it.title));
+
+  if (items.length === 0) {
+    throw new Error("AI 未回傳任何有效消費品項");
+  }
+
+  const rawTypes = Array.isArray(parsed.imageTypes) ? parsed.imageTypes : [];
+  const imageTypes: Array<"receipt" | "item"> = Array.from({ length: imageCount }, (_, idx) =>
+    rawTypes[idx] === "receipt" ? "receipt" : "item"
+  );
+
+  const inferredCoordinates =
+    typeof parsed.inferredCoordinates === "string" &&
+    /^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(parsed.inferredCoordinates.trim())
+      ? parsed.inferredCoordinates.trim()
+      : undefined;
+
+  const totalAmt = items.reduce((sum, i) => sum + i.originalAmount, 0);
+  const firstCurr = items[0].originalCurrency;
+  const merchantLabel = items[0].merchant ? `（${items[0].merchant}）` : "";
+  const summary =
+    typeof parsed.summary === "string" && parsed.summary.trim()
+      ? parsed.summary.trim()
+      : `已自動記帳 ${items.length} 筆・合計 ${firstCurr} ${totalAmt.toLocaleString()}${merchantLabel}`;
+
+  return {
+    items,
+    imageTypes,
+    inferredCoordinates,
+    summary,
+  };
+}
+
+async function analyzeWithGemini(
+  config: AiEngineConfig,
+  images: CompressedImage[],
+  prompt: string,
+  fallbackCurrency: string
+): Promise<AiReceiptAnalysisResult> {
+  const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+    model
+  )}:generateContent?key=${encodeURIComponent(config.geminiApiKey.trim())}`;
+
+  const parts: Array<Record<string, unknown>> = [{ text: prompt }];
+  for (const img of images) {
+    if (!img.dataUrl) continue;
+    const { mimeType, base64 } = stripDataUrlPrefix(img.dataUrl);
+    parts.push({
+      inlineData: {
+        mimeType,
+        data: base64,
+      },
+    });
+  }
+
+  const sendReq = async (includeThinking: boolean) =>
+    fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: buildGeminiGenerationConfig(config.geminiThinkingMode, includeThinking),
+      }),
+    });
+
+  let res = await sendReq(true);
+  if (res.status === 400) {
+    const errText = await res.text();
+    if (/thinking/i.test(errText)) {
+      res = await sendReq(false);
+    } else {
+      throw new Error(`Gemini 錯誤 (400): ${extractErrorMessage(errText)}`);
+    }
+  }
+  if (!res.ok) {
+    const errText = await res.text();
+    throw new Error(`Gemini 失敗 (${res.status}): ${extractErrorMessage(errText)}`);
+  }
+
+  const data = await res.json();
+  const textParts =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p: { text?: string }) => p.text || "")
+      .join("\n") || "";
+  const parsed = parseAiExpenseResponse(textParts, fallbackCurrency, images.length);
+  return { ...parsed, providerUsed: "gemini", modelUsed: model };
+}
+
+async function analyzeWithOpenRouter(
+  config: AiEngineConfig,
+  images: CompressedImage[],
+  prompt: string,
+  fallbackCurrency: string
+): Promise<AiReceiptAnalysisResult> {
+  const content: Array<Record<string, unknown>> = [{ type: "text", text: prompt }];
+  for (const img of images) {
+    if (!img.dataUrl) continue;
+    content.push({
+      type: "image_url",
+      image_url: { url: img.dataUrl },
+    });
+  }
+
+  let lastError = "OpenRouter 所有免費視覺模型皆暫時無法回應";
+  for (const model of OPENROUTER_FREE_VISION_MODELS) {
+    try {
+      const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${config.openRouterApiKey.trim()}`,
+          "HTTP-Referer": "https://bard0228.github.io/lovetravel/",
+          "X-Title": "LoveTravel Ledger",
+        },
+        body: JSON.stringify({
+          model,
+          messages: [{ role: "user", content }],
+        }),
+      });
+      if (!res.ok) {
+        const errText = await res.text();
+        lastError = `${model} (${res.status}): ${extractErrorMessage(errText)}`;
+        if (res.status === 401 || res.status === 403) {
+          throw new Error(lastError);
+        }
+        continue;
+      }
+      const data = await res.json();
+      const text = String(data?.choices?.[0]?.message?.content || "");
+      const parsed = parseAiExpenseResponse(text, fallbackCurrency, images.length);
+      return { ...parsed, providerUsed: "openrouter", modelUsed: model };
+    } catch (err) {
+      lastError = err instanceof Error ? err.message : String(err);
+    }
+  }
+  throw new Error(lastError);
+}
+
+export async function analyzeReceiptImages(params: {
+  config: AiEngineConfig;
+  images: CompressedImage[];
+  defaultCurrency: string;
+  singleMode: boolean;
+  existingCoordinates?: string;
+}): Promise<AiReceiptAnalysisResult> {
+  const { config, images, defaultCurrency, singleMode, existingCoordinates } = params;
+  if (!images.length) {
+    throw new Error("未提供任何照片");
+  }
+  const prompt = buildReceiptPrompt({
+    defaultCurrency,
+    todayStr: getTaiwanTimeInfo().dateStr,
+    singleMode,
+    existingCoordinates,
+    imageCount: images.length,
+  });
+
+  const order: AiEngineProvider[] = [];
+  if (config.preferredProvider === "openrouter") {
+    if (config.openRouterApiKey.trim()) order.push("openrouter");
+    if (config.geminiApiKey.trim()) order.push("gemini");
+  } else {
+    if (config.geminiApiKey.trim()) order.push("gemini");
+    if (config.openRouterApiKey.trim()) order.push("openrouter");
+  }
+
+  if (order.length === 0) {
+    throw new Error("尚未設定 Gemini 或 OpenRouter API 金鑰");
+  }
+
+  const errors: string[] = [];
+  for (const provider of order) {
+    try {
+      if (provider === "gemini") {
+        return await analyzeWithGemini(config, images, prompt, defaultCurrency);
+      }
+      return await analyzeWithOpenRouter(config, images, prompt, defaultCurrency);
+    } catch (err) {
+      errors.push(`${provider}: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  throw new Error(errors.join(" | "));
+}
+
+export function buildExpensesFromAiResult(params: {
+  result: AiReceiptAnalysisResult;
+  tripId: string;
+  images: CompressedImage[];
+  rates: Record<string, number>;
+  resolvedCoordinates?: string;
+  singleMode: boolean;
+  nowMs?: number;
+}): ExpenseItem[] {
+  const { result, tripId, images, rates, resolvedCoordinates, singleMode } = params;
+  const nowMs = params.nowMs ?? Date.now();
+  const finalCoords = resolvedCoordinates || result.inferredCoordinates || undefined;
+
+  const taggedImages: CompressedImage[] = images.map((img, idx) => ({
+    ...img,
+    typeHint: result.imageTypes[idx] || img.typeHint || "item",
+  }));
+
+  if (singleMode) {
+    const first = result.items[0];
+    const totalAmount =
+      result.items.length === 1
+        ? first.originalAmount
+        : result.items.reduce((sum, it) => sum + it.originalAmount, 0);
+    const curr = first.originalCurrency;
+    const rate = rates[curr] ?? SUPPORTED_CURRENCIES[curr]?.defaultRate ?? 1;
+    const title =
+      result.items.length === 1
+        ? first.title
+        : `${first.merchant || first.title} 等 ${result.items.length} 項`;
+
+    return [
+      {
+        id: `exp_${nowMs}_0`,
+        tripId,
+        title,
+        category: first.category,
+        originalAmount: totalAmount,
+        originalCurrency: curr,
+        exchangeRate: rate,
+        amountTwd: Math.round(totalAmount * rate),
+        date: first.date || getTaiwanTimeInfo().dateStr,
+        time: first.time,
+        merchant: first.merchant,
+        paymentMethod: first.paymentMethod || "信用卡",
+        coordinates: finalCoords,
+        notes: first.notes,
+        images: taggedImages,
+        aiAnalysisSummary: result.summary,
+        createdAt: nowMs,
+      },
+    ];
+  }
+
+  // 逐項拆解模式：收據照只放第 1 筆；實物照依 matchedImageIndices 掛載，未配對的也放第 1 筆
+  const assignedImageIndices = new Set<number>();
+  const perItemImages: CompressedImage[][] = result.items.map(() => []);
+
+  taggedImages.forEach((img, imgIdx) => {
+    if (img.typeHint === "receipt") {
+      perItemImages[0].push(img);
+      assignedImageIndices.add(imgIdx);
+    }
+  });
+
+  result.items.forEach((line, itemIdx) => {
+    (line.matchedImageIndices || []).forEach((imgIdx) => {
+      if (!assignedImageIndices.has(imgIdx) && taggedImages[imgIdx]) {
+        perItemImages[itemIdx].push(taggedImages[imgIdx]);
+        assignedImageIndices.add(imgIdx);
+      }
+    });
+  });
+
+  taggedImages.forEach((img, imgIdx) => {
+    if (!assignedImageIndices.has(imgIdx)) {
+      perItemImages[0].push(img);
+      assignedImageIndices.add(imgIdx);
+    }
+  });
+
+  return result.items.map((line, idx) => {
+    const rate = rates[line.originalCurrency] ?? SUPPORTED_CURRENCIES[line.originalCurrency]?.defaultRate ?? 1;
+    return {
+      id: `exp_${nowMs}_${idx}`,
+      tripId,
+      title: line.title,
+      category: line.category,
+      originalAmount: line.originalAmount,
+      originalCurrency: line.originalCurrency,
+      exchangeRate: rate,
+      amountTwd: Math.round(line.originalAmount * rate),
+      date: line.date || getTaiwanTimeInfo().dateStr,
+      time: line.time,
+      merchant: line.merchant,
+      paymentMethod: line.paymentMethod || "信用卡",
+      coordinates: finalCoords,
+      notes: line.notes,
+      images: perItemImages[idx],
+      aiAnalysisSummary: idx === 0 ? result.summary : undefined,
+      createdAt: nowMs + idx,
+    };
+  });
+}
