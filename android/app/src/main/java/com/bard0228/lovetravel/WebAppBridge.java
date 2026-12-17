@@ -134,27 +134,37 @@ public class WebAppBridge {
 
     private JSONObject runGeminiTest(String apiKey, String model, String thinkingMode) throws Exception {
         long start = System.currentTimeMillis();
-        String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + URLEncoder.encode(model, "UTF-8")
-                + ":generateContent?key="
-                + URLEncoder.encode(apiKey, "UTF-8");
+        String encModel = URLEncoder.encode(model, "UTF-8");
+        String encKey = URLEncoder.encode(apiKey, "UTF-8");
+        String vertex = "https://aiplatform.googleapis.com/v1/publishers/google/models/" + encModel + ":generateContent?key=" + encKey;
+        String studio = "https://generativelanguage.googleapis.com/v1beta/models/" + encModel + ":generateContent?key=" + encKey;
+        String[] endpoints = apiKey.startsWith("AQ.") ? new String[]{vertex, studio} : new String[]{studio, vertex};
         int budget = "fast".equals(thinkingMode) ? 0 : ("hard".equals(thinkingMode) ? 8192 : 2048);
 
-        HttpResult res = postGeminiTest(endpoint, budget, true);
-        if (res.code == 400 && res.body.toLowerCase(Locale.US).contains("thinking")) {
-            res = postGeminiTest(endpoint, budget, false);
+        HttpResult lastRes = new HttpResult(0, "網路異常");
+        for (String endpoint : endpoints) {
+            HttpResult res = postGeminiTest(endpoint, budget, true);
+            if (res.code == 400) {
+                res = postGeminiTest(endpoint, budget, false);
+            }
+            if (res.code >= 200 && res.code < 300) {
+                long latency = System.currentTimeMillis() - start;
+                return new JSONObject()
+                        .put("ok", true)
+                        .put("provider", "gemini")
+                        .put("model", model)
+                        .put("latencyMs", latency)
+                        .put("message", "Gemini 連線成功（" + model + "・" + thinkingMode.toUpperCase(Locale.US) + "・" + latency + "ms）");
+            }
+            lastRes = res;
         }
         long latency = System.currentTimeMillis() - start;
-        boolean ok = res.code >= 200 && res.code < 300;
-        String msg = ok
-                ? "Gemini 連線成功（" + model + "・" + thinkingMode.toUpperCase(Locale.US) + "・" + latency + "ms）"
-                : "Gemini 連線失敗 (" + res.code + ")：" + extractErr(res.body);
         return new JSONObject()
-                .put("ok", ok)
+                .put("ok", false)
                 .put("provider", "gemini")
                 .put("model", model)
                 .put("latencyMs", latency)
-                .put("message", msg);
+                .put("message", "Gemini 連線失敗 (" + lastRes.code + ")：" + extractErr(lastRes.body));
     }
 
     private HttpResult postGeminiTest(String endpoint, int budget, boolean withThinking) {

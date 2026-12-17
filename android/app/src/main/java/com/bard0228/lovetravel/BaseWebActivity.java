@@ -57,7 +57,23 @@ public abstract class BaseWebActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
 
         webView.addJavascriptInterface(new WebAppBridge(this), "LoveTravelAndroid");
-        webView.setWebViewClient(new WebViewClient());
+        webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
+                Uri uri = request.getUrl();
+                String urlStr = uri != null ? uri.toString() : "";
+                if (urlStr.startsWith(BASE_PWA_URL)) {
+                    return false;
+                }
+                try {
+                    Intent external = new Intent(Intent.ACTION_VIEW, uri);
+                    external.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    startActivity(external);
+                } catch (Exception ignored) {
+                }
+                return true;
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override
             public void onGeolocationPermissionsShowPrompt(

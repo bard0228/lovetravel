@@ -523,12 +523,38 @@ export default function App() {
     await persistAll(trips, nextExpenses);
   };
 
-  const handleSyncNow = async () => {
-    if (!gasUrl) return;
-    const remote = await pullFromGas(gasUrl, gasToken);
-    const nextTrips = remote ? mergeTrips(trips, remote.trips) : trips;
-    const nextExpenses = remote ? mergeExpenses(expenses, remote.expenses) : expenses;
-    await persistAll(nextTrips, nextExpenses);
+  const handleSyncNow = async (): Promise<{ ok: boolean; message: string }> => {
+    const activeUrl = (localStorage.getItem(KEY_GAS_URL) || gasUrl || "").trim();
+    const activeToken = (localStorage.getItem(KEY_GAS_TOKEN) || gasToken || "").trim();
+    if (!activeUrl) {
+      const msg = "尚未設定 GAS Live Sync URL";
+      showSummaryNotification("同步失敗", msg, "err");
+      return { ok: false, message: msg };
+    }
+    try {
+      const remote = await pullFromGas(activeUrl, activeToken);
+      const nextTrips = remote ? mergeTrips(trips, remote.trips) : trips;
+      const nextExpenses = remote ? mergeExpenses(expenses, remote.expenses) : expenses;
+      setTrips(nextTrips);
+      setExpenses(nextExpenses);
+      await Promise.all([
+        setLocalDbItem(KEY_TRIPS, nextTrips),
+        setLocalDbItem(KEY_EXPENSES, nextExpenses),
+      ]);
+      const pushed = await pushToGas(activeUrl, nextTrips, nextExpenses, activeToken);
+      if (pushed) {
+        const msg = `同步成功（${nextTrips.length} 段旅程・${nextExpenses.length} 筆消費）`;
+        showSummaryNotification("雲端同步成功", msg, "ok");
+        return { ok: true, message: msg };
+      }
+      const msg = "雲端寫入失敗，請檢查 GAS URL 與同步金鑰";
+      showSummaryNotification("雲端同步失敗", msg, "err");
+      return { ok: false, message: msg };
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "網路異常";
+      showSummaryNotification("雲端同步失敗", msg, "err");
+      return { ok: false, message: msg };
+    }
   };
 
   // 頁面右滑返回手勢
@@ -557,7 +583,7 @@ export default function App() {
     return (
       <>
         <div className="lg-ambient-bg" />
-        <div className="min-h-dvh flex items-center justify-center text-[28px] sm:text-[32px] font-extrabold text-slate-700 tracking-tight">
+        <div className="fixed inset-0 flex items-center justify-center pb-10 text-[28px] sm:text-[32px] font-extrabold text-slate-700 tracking-tight">
           旅記
         </div>
       </>
@@ -669,7 +695,7 @@ export default function App() {
         id="app-shell"
         onTouchStart={handleTouchStart}
         onTouchEnd={handleTouchEnd}
-        className="w-full max-w-[430px] min-h-dvh mx-auto px-4 pt-4 pb-32 relative overflow-x-hidden"
+        className="w-full max-w-[430px] min-h-dvh mx-auto px-4 pt-4 pb-32 relative overflow-x-clip"
       >
         {pendingDrafts.length > 0 && (
           <div className="mb-3 space-y-2">
@@ -779,7 +805,7 @@ export default function App() {
         {/* View 2: Catalog */}
         {view === "catalog" && (
           <section key="view-catalog" className={`space-y-3 ${viewAnimClass}`}>
-            <header className="lg-glass px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <header className="lg-glass sticky top-[max(10px,env(safe-area-inset-top,10px))] z-40 px-3.5 py-2.5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => navigateView("welcome", "left")}
@@ -855,7 +881,7 @@ export default function App() {
         {/* View 3: Trip Main */}
         {view === "main" && currentTrip && metrics && (
           <section key="view-main" className={`space-y-3.5 ${viewAnimClass}`}>
-            <header className="lg-glass px-3 py-2.5 flex items-center justify-between gap-2">
+            <header className="lg-glass sticky top-[max(10px,env(safe-area-inset-top,10px))] z-40 px-3 py-2.5 flex items-center justify-between gap-2">
               <button
                 type="button"
                 onClick={() => navigateView("catalog", "left")}

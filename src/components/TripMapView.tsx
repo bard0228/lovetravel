@@ -122,7 +122,7 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
           <div className="min-w-0">
             <div className="text-sm font-bold text-slate-800 truncate">{focusedExpense.title}</div>
             <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-              {focusedExpense.date} · {focusedExpense.merchant || focusedExpense.category}
+              {normalizeDate(focusedExpense.date)} · {focusedExpense.merchant || focusedExpense.category}
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">

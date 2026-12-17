@@ -86,7 +86,7 @@ export const GlassDatePicker: React.FC<GlassDatePickerProps> = ({
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center p-4 bg-slate-900/35 backdrop-blur-md"
+            className="fixed inset-0 z-[1200] flex items-end sm:items-center justify-center p-4 bg-slate-900/35 backdrop-blur-md"
             onClick={(e) => {
               if (e.target === e.currentTarget) setOpen(false);
             }}

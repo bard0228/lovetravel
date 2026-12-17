@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17 15:34:51 (Asia/Taipei)",
+  "generated_at": "2026-12-17 16:28:55 (Asia/Taipei)",
   "root": "lovetravel",
   "stats": {
     "files": 43,
@@ -53,7 +53,7 @@
       "file": "src/services/aiService.ts",
       "in_degree": 3,
       "out_degree": 3,
-      "lines": 693
+      "lines": 686
     },
     {
       "file": "src/components/ConfirmDeleteModal.tsx",
@@ -125,7 +125,7 @@
   },
   "nodes": {
     "android/app/src/main/java/com/bard0228/lovetravel/AiAnalysisService.java": {
-      "lines": 450,
+      "lines": 459,
       "group": "android",
       "symbols": [
         "AiAnalysisService"
@@ -133,7 +133,7 @@
       "imports": []
     },
     "android/app/src/main/java/com/bard0228/lovetravel/BaseWebActivity.java": {
-      "lines": 179,
+      "lines": 195,
       "group": "android",
       "symbols": [
         "BaseWebActivity"
@@ -171,7 +171,7 @@
       "imports": []
     },
     "android/app/src/main/java/com/bard0228/lovetravel/WebAppBridge.java": {
-      "lines": 294,
+      "lines": 304,
       "group": "android",
       "symbols": [
         "WebAppBridge"
@@ -195,10 +195,12 @@
       "imports": []
     },
     "src/App.tsx": {
-      "lines": 1263,
+      "lines": 1289,
       "group": "src",
       "symbols": [
         "App",
+        "activeToken",
+        "activeUrl",
         "collapseAllDates",
         "expandAllDates",
         "handleDeleteDraft",
@@ -355,7 +357,7 @@
       ]
     },
     "src/components/SyncSettingsModal.tsx": {
-      "lines": 434,
+      "lines": 466,
       "group": "src",
       "symbols": [
         "handleExportJson",
@@ -412,13 +414,14 @@
       ]
     },
     "src/services/aiService.ts": {
-      "lines": 693,
+      "lines": 686,
       "group": "src",
       "symbols": [
         "analyzeReceiptImages",
         "analyzeWithGemini",
         "analyzeWithOpenRouter",
         "buildExpensesFromAiResult",
+        "buildGeminiEndpoints",
         "buildGeminiGenerationConfig",
         "buildReceiptPrompt",
         "extractErrorMessage",

@@ -32,7 +32,7 @@ interface SyncSettingsModalProps {
   expenses: ExpenseItem[];
   onSaveGasUrl: (url: string) => void;
   onSaveGasToken: (token: string) => void;
-  onSyncNow: () => Promise<void>;
+  onSyncNow: () => Promise<{ ok: boolean; message: string } | void>;
   onImportBackup: (trips: Trip[], expenses: ExpenseItem[]) => void;
   onAiConfigSaved?: (config: AiEngineConfig) => void;
   onClose: () => void;
@@ -61,7 +61,9 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const [activeTab, setActiveTab] = useState<"ai" | "sync">(initialTab);
   const [urlInput, setUrlInput] = useState(gasUrl);
   const [tokenInput, setTokenInput] = useState(gasToken);
+  const [showGasToken, setShowGasToken] = useState(false);
   const [isSyncing, setIsSyncing] = useState(false);
+  const [syncResult, setSyncResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [aiConfig, setAiConfig] = useState<AiEngineConfig>(() => loadAiConfig());
   const [showGeminiKey, setShowGeminiKey] = useState(false);
@@ -168,9 +170,13 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
 
   const handleSync = async () => {
     setIsSyncing(true);
+    setSyncResult(null);
     onSaveGasUrl(urlInput.trim());
     onSaveGasToken(tokenInput.trim());
-    await onSyncNow();
+    const res = await onSyncNow();
+    if (res && typeof res.ok === "boolean") {
+      setSyncResult(res);
+    }
     setIsSyncing(false);
   };
 
@@ -387,13 +393,23 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                 </div>
                 <div>
                   <label className="block text-xs font-semibold text-slate-600 mb-1">同步金鑰</label>
-                  <input
-                    type="password"
-                    placeholder="SYNC_TOKEN"
-                    value={tokenInput}
-                    onChange={(e) => setTokenInput(e.target.value)}
-                    className="w-full min-h-[46px] px-3 rounded-[14px] border border-slate-400/25 bg-white/85 text-xs text-slate-800"
-                  />
+                  <div className="relative">
+                    <input
+                      type={showGasToken ? "text" : "password"}
+                      placeholder="SYNC_TOKEN"
+                      value={tokenInput}
+                      onChange={(e) => setTokenInput(e.target.value)}
+                      className="w-full min-h-[46px] pl-3 pr-10 rounded-[14px] border border-slate-400/25 bg-white/85 text-xs text-slate-800"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowGasToken((v) => !v)}
+                      aria-label="顯示或隱藏同步金鑰"
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1"
+                    >
+                      {showGasToken ? <EyeOff size={15} /> : <Eye size={15} />}
+                    </button>
+                  </div>
                 </div>
                 <button
                   type="button"
@@ -402,8 +418,24 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                   className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm mt-1 flex items-center justify-center gap-2"
                 >
                   <RefreshCw size={16} strokeWidth={2} className={isSyncing ? "animate-spin" : ""} />
-                  <span>立即同步</span>
+                  <span>{isSyncing ? "同步中..." : "立即同步"}</span>
                 </button>
+                {syncResult && (
+                  <div
+                    className={`px-3 py-2 rounded-[14px] text-xs flex items-start gap-2 border ${
+                      syncResult.ok
+                        ? "bg-emerald-50/90 text-emerald-800 border-emerald-200"
+                        : "bg-rose-50/90 text-rose-800 border-rose-200"
+                    }`}
+                  >
+                    {syncResult.ok ? (
+                      <CheckCircle2 size={15} className="shrink-0 mt-0.5 text-emerald-600" />
+                    ) : (
+                      <XCircle size={15} className="shrink-0 mt-0.5 text-rose-600" />
+                    )}
+                    <span className="leading-snug">{syncResult.message}</span>
+                  </div>
+                )}
               </div>
 
               <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-200/70">

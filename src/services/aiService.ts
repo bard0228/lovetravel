@@ -105,15 +105,21 @@ export interface ConnectionTestResult {
   message: string;
 }
 
+export function buildGeminiEndpoints(model: string, apiKey: string): string[] {
+  const m = encodeURIComponent(model.trim() || DEFAULT_GEMINI_MODEL);
+  const k = encodeURIComponent(apiKey.trim());
+  const vertex = `https://aiplatform.googleapis.com/v1/publishers/google/models/${m}:generateContent?key=${k}`;
+  const studio = `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${k}`;
+  return apiKey.trim().startsWith("AQ.") ? [vertex, studio] : [studio, vertex];
+}
+
 async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionTestResult> {
   const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
   const apiKey = config.geminiApiKey.trim();
   const start = Date.now();
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const endpoints = buildGeminiEndpoints(model, apiKey);
 
-  const sendReq = async (includeThinking: boolean) => {
+  const sendReq = async (endpoint: string, includeThinking: boolean) => {
     const body: Record<string, unknown> = {
       contents: [{ role: "user", parts: [{ text: "Reply OK" }] }],
       generationConfig: {
@@ -130,41 +136,33 @@ async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionT
     });
   };
 
+  let lastStatus = 0;
+  let lastErr = "網路異常";
   try {
-    let res = await sendReq(true);
-    if (res.status === 400) {
-      const errText = await res.text();
-      if (/thinking/i.test(errText)) {
-        res = await sendReq(false);
-      } else {
+    for (const endpoint of endpoints) {
+      let res = await sendReq(endpoint, true);
+      if (res.status === 400) {
+        res = await sendReq(endpoint, false);
+      }
+      const latencyMs = Date.now() - start;
+      if (res.ok) {
         return {
-          ok: false,
+          ok: true,
           provider: "gemini",
           model,
-          latencyMs: Date.now() - start,
-          message: `Gemini 請求錯誤 (400)：${extractErrorMessage(errText)}`,
+          latencyMs,
+          message: `Gemini 連線成功（${model}・${config.geminiThinkingMode.toUpperCase()}・${latencyMs}ms）`,
         };
       }
+      lastStatus = res.status;
+      lastErr = extractErrorMessage(await res.text());
     }
-
-    const latencyMs = Date.now() - start;
-    if (!res.ok) {
-      const errText = await res.text();
-      return {
-        ok: false,
-        provider: "gemini",
-        model,
-        latencyMs,
-        message: `Gemini 連線失敗 (${res.status})：${extractErrorMessage(errText)}`,
-      };
-    }
-
     return {
-      ok: true,
+      ok: false,
       provider: "gemini",
       model,
-      latencyMs,
-      message: `Gemini 連線成功（${model}・${config.geminiThinkingMode.toUpperCase()}・${latencyMs}ms）`,
+      latencyMs: Date.now() - start,
+      message: `Gemini 連線失敗 (${lastStatus})：${lastErr}`,
     };
   } catch (err) {
     return {
@@ -441,9 +439,7 @@ async function analyzeWithGemini(
   fallbackCurrency: string
 ): Promise<AiReceiptAnalysisResult> {
   const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-    model
-  )}:generateContent?key=${encodeURIComponent(config.geminiApiKey.trim())}`;
+  const endpoints = buildGeminiEndpoints(model, config.geminiApiKey);
 
   const parts: Array<Record<string, unknown>> = [{ text: prompt }];
   for (const img of images) {
@@ -457,7 +453,7 @@ async function analyzeWithGemini(
     });
   }
 
-  const sendReq = async (includeThinking: boolean) =>
+  const sendReq = async (endpoint: string, includeThinking: boolean) =>
     fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -467,27 +463,24 @@ async function analyzeWithGemini(
       }),
     });
 
-  let res = await sendReq(true);
-  if (res.status === 400) {
-    const errText = await res.text();
-    if (/thinking/i.test(errText)) {
-      res = await sendReq(false);
-    } else {
-      throw new Error(`Gemini 錯誤 (400): ${extractErrorMessage(errText)}`);
+  let lastErr = "Gemini 無法連線";
+  for (const endpoint of endpoints) {
+    let res = await sendReq(endpoint, true);
+    if (res.status === 400) {
+      res = await sendReq(endpoint, false);
     }
+    if (res.ok) {
+      const data = await res.json();
+      const textParts =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((p: { text?: string }) => p.text || "")
+          .join("\n") || "";
+      const parsed = parseAiExpenseResponse(textParts, fallbackCurrency, images.length);
+      return { ...parsed, providerUsed: "gemini", modelUsed: model };
+    }
+    lastErr = `Gemini 失敗 (${res.status}): ${extractErrorMessage(await res.text())}`;
   }
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`Gemini 失敗 (${res.status}): ${extractErrorMessage(errText)}`);
-  }
-
-  const data = await res.json();
-  const textParts =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((p: { text?: string }) => p.text || "")
-      .join("\n") || "";
-  const parsed = parseAiExpenseResponse(textParts, fallbackCurrency, images.length);
-  return { ...parsed, providerUsed: "gemini", modelUsed: model };
+  throw new Error(lastErr);
 }
 
 async function analyzeWithOpenRouter(

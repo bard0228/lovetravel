@@ -163,10 +163,11 @@ public class AiAnalysisService extends Service {
             JSONArray images,
             String prompt
     ) throws Exception {
-        String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
-                + URLEncoder.encode(model, "UTF-8")
-                + ":generateContent?key="
-                + URLEncoder.encode(apiKey, "UTF-8");
+        String encModel = URLEncoder.encode(model, "UTF-8");
+        String encKey = URLEncoder.encode(apiKey, "UTF-8");
+        String vertex = "https://aiplatform.googleapis.com/v1/publishers/google/models/" + encModel + ":generateContent?key=" + encKey;
+        String studio = "https://generativelanguage.googleapis.com/v1beta/models/" + encModel + ":generateContent?key=" + encKey;
+        String[] endpoints = apiKey.startsWith("AQ.") ? new String[]{vertex, studio} : new String[]{studio, vertex};
 
         JSONArray parts = new JSONArray();
         parts.put(new JSONObject().put("text", prompt));
@@ -185,17 +186,25 @@ public class AiAnalysisService extends Service {
         }
 
         int budget = "fast".equals(thinkingMode) ? 0 : ("hard".equals(thinkingMode) ? 8192 : 2048);
-        String resp = postGemini(endpoint, parts, budget, true);
-        if (resp == null) {
-            resp = postGemini(endpoint, parts, budget, false);
+        Exception lastEx = null;
+        for (String endpoint : endpoints) {
+            try {
+                String resp = postGemini(endpoint, parts, budget, true);
+                if (resp == null) {
+                    resp = postGemini(endpoint, parts, budget, false);
+                }
+                JSONObject root = new JSONObject(resp);
+                JSONArray outParts = root.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+                StringBuilder sb = new StringBuilder();
+                for (int i = 0; i < outParts.length(); i++) {
+                    sb.append(outParts.getJSONObject(i).optString("text", ""));
+                }
+                return sb.toString();
+            } catch (Exception e) {
+                lastEx = e;
+            }
         }
-        JSONObject root = new JSONObject(resp);
-        JSONArray outParts = root.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < outParts.length(); i++) {
-            sb.append(outParts.getJSONObject(i).optString("text", ""));
-        }
-        return sb.toString();
+        throw lastEx != null ? lastEx : new Exception("Gemini 連線失敗");
     }
 
     private String postGemini(String endpoint, JSONArray parts, int budget, boolean withThinking) throws Exception {

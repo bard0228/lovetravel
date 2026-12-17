@@ -1,6 +1,6 @@
 # Code Graph Map — lovetravel
 
-> 更新時間：2026-12-17 15:34:51 (Asia/Taipei) ｜ 檔案：43 ｜ 依賴邊：73 ｜ 模組群：5
+> 更新時間：2026-12-17 16:28:55 (Asia/Taipei) ｜ 檔案：43 ｜ 依賴邊：73 ｜ 模組群：5
 
 ## God Nodes（核心樞紐檔 Top 10）
 | 檔案 | 被依賴數 | 依賴數 | 行數 |
@@ -12,7 +12,7 @@
 | `src/utils/taiwanTime.ts` | 5 | 0 | 26 |
 | `src/components/CategoryIcon.tsx` | 4 | 1 | 35 |
 | `src/utils/geolocation.ts` | 4 | 0 | 45 |
-| `src/services/aiService.ts` | 3 | 3 | 693 |
+| `src/services/aiService.ts` | 3 | 3 | 686 |
 | `src/components/ConfirmDeleteModal.tsx` | 3 | 1 | 42 |
 | `src/components/ImageLightboxModal.tsx` | 2 | 2 | 76 |
 
