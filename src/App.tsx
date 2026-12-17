@@ -96,7 +96,7 @@ export default function App() {
   const [isTripModalOpen, setIsTripModalOpen] = useState(false);
   const [editingTrip, setEditingTrip] = useState<Trip | null>(null);
   const [pendingDeleteTrip, setPendingDeleteTrip] = useState<Trip | null>(null);
-  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(false);
+  const [isExpenseModalOpen, setIsExpenseModalOpen] = useState(() => isQuickAddMode);
   const [editingExpense, setEditingExpense] = useState<ExpenseItem | null>(null);
   const [detailExpense, setDetailExpense] = useState<ExpenseItem | null>(null);
   const [isSyncModalOpen, setIsSyncModalOpen] = useState(false);
@@ -169,13 +169,32 @@ export default function App() {
           getLocalDbItem<Trip[]>(KEY_TRIPS, []),
           getLocalDbItem<Record<string, number>>(KEY_RATES),
         ]);
+        let tList = localTrips && localTrips.length > 0 ? localTrips : [];
+        if (tList.length === 0) {
+          const seed = await fetchSeedData();
+          if (seed?.trips && seed.trips.length > 0) {
+            tList = seed.trips;
+          } else {
+            const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Taipei" });
+            tList = [
+              {
+                id: "trip_quick_default",
+                name: "快速記帳",
+                destination: "",
+                startDate: today,
+                endDate: today,
+                defaultCurrency: "JPY",
+              },
+            ];
+          }
+        }
         if (!mounted) return;
-        const tList = localTrips && localTrips.length > 0 ? localTrips : [];
         setTrips(tList);
         if (localRates) setRates(localRates);
         const ongoing = getPrimaryOngoingTrip(tList);
         if (ongoing) setCurrentTripId(ongoing.id);
         else if (tList.length > 0) setCurrentTripId(tList[0].id);
+        setIsExpenseModalOpen(true);
         setReady(true);
         return;
       }

@@ -89,6 +89,7 @@ export interface LoveTravelAndroidBridge {
   showNotification?: (title: string, body: string) => void;
   exportHtmlReport?: (filename: string, html: string) => void;
   testAiConnection?: (configJson: string) => string;
+  testAiConnectionAsync?: (configJson: string, callbackName: string) => void;
 }
 
 declare global {

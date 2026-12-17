@@ -13,6 +13,7 @@ import {
 import { CategoryType, CompressedImage, ExpenseItem, PaymentMethod, Trip } from "../types";
 import { SUPPORTED_CURRENCIES, formatTwd } from "../utils/currencies";
 import { getTaiwanTimeInfo } from "../utils/taiwanTime";
+import { normalizeDate } from "../utils/tripDates";
 import { fetchDeviceCoordinates } from "../utils/geolocation";
 import { compressImageFile } from "../utils/compression";
 import { resolveCoordinatesBeforeAi } from "../utils/exif";
@@ -110,7 +111,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
             SUPPORTED_CURRENCIES[editingExpense.originalCurrency]?.defaultRate ||
             1
         );
-        setDate(editingExpense.date);
+        setDate(normalizeDate(editingExpense.date));
         setMerchant(editingExpense.merchant || "");
         setPaymentMethod(editingExpense.paymentMethod);
         setCoordinates(editingExpense.coordinates || "");
@@ -222,7 +223,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       originalCurrency: currency,
       exchangeRate: lockedRate,
       amountTwd,
-      date: date || getTaiwanTimeInfo().dateStr,
+      date: normalizeDate(date) || getTaiwanTimeInfo().dateStr,
       merchant: merchant.trim() || undefined,
       paymentMethod,
       coordinates: coordinates.trim() || undefined,

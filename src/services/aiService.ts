@@ -234,6 +234,26 @@ async function testOpenRouterConnection(config: AiEngineConfig): Promise<Connect
 }
 
 export async function testAiConnections(config: AiEngineConfig): Promise<ConnectionTestResult[]> {
+  if (window.LoveTravelAndroid?.testAiConnectionAsync) {
+    try {
+      const asyncRes = await new Promise<ConnectionTestResult[] | null>((resolve) => {
+        const cbName = `__lvTestAiCb_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+        const timer = window.setTimeout(() => {
+          delete (window as unknown as Record<string, unknown>)[cbName];
+          resolve(null);
+        }, 25000);
+        (window as unknown as Record<string, unknown>)[cbName] = (res: unknown) => {
+          window.clearTimeout(timer);
+          delete (window as unknown as Record<string, unknown>)[cbName];
+          resolve(Array.isArray(res) ? (res as ConnectionTestResult[]) : null);
+        };
+        window.LoveTravelAndroid?.testAiConnectionAsync?.(JSON.stringify(config), cbName);
+      });
+      if (asyncRes) return asyncRes;
+    } catch {
+      // 若非同步橋接異常則退回同步或前端 fetch
+    }
+  }
   if (window.LoveTravelAndroid?.testAiConnection) {
     try {
       const raw = window.LoveTravelAndroid.testAiConnection(JSON.stringify(config));

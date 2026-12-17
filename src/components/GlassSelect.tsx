@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 
 export interface GlassSelectOption {
@@ -24,10 +24,22 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
   className = "",
 }) => {
   const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const selected = options.find((o) => o.value === value);
 
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", handleOutside);
+    return () => document.removeEventListener("pointerdown", handleOutside);
+  }, [open]);
+
   return (
-    <div className="w-full">
+    <div ref={containerRef} className="relative w-full">
       <button
         type="button"
         aria-expanded={open}
@@ -45,39 +57,36 @@ export const GlassSelect: React.FC<GlassSelectProps> = ({
         />
       </button>
 
-      {/* 原地手風琴展開 / 收合動畫 */}
+      {/* 浮動覆蓋下拉選單（不推擠同列金額或下方欄位） */}
       <div
-        className="grid transition-[grid-template-rows,opacity,margin] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]"
-        style={{
-          gridTemplateRows: open ? "1fr" : "0fr",
-          opacity: open ? 1 : 0,
-          marginTop: open ? "6px" : "0px",
-        }}
+        className={`absolute left-0 right-0 top-full mt-1.5 z-[80] origin-top transition-all duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] ${
+          open
+            ? "opacity-100 scale-y-100 translate-y-0 pointer-events-auto"
+            : "opacity-0 scale-y-95 -translate-y-1 pointer-events-none"
+        }`}
       >
-        <div className="overflow-hidden">
-          <div className="p-1.5 rounded-[16px] bg-white/85 border border-white/95 shadow-sm max-h-[210px] overflow-y-auto space-y-1">
-            {options.map((opt) => {
-              const isActive = opt.value === value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => {
-                    onChange(opt.value);
-                    setOpen(false);
-                  }}
-                  className={`w-full min-h-[40px] px-3 rounded-[12px] text-xs font-semibold flex items-center justify-between gap-2 transition ${
-                    isActive
-                      ? "bg-[#5b8270] text-white shadow-sm"
-                      : "bg-white/70 text-slate-800 hover:bg-slate-100/80"
-                  }`}
-                >
-                  <span className="truncate">{opt.label}</span>
-                  {isActive && <Check size={14} strokeWidth={2.4} className="shrink-0" />}
-                </button>
-              );
-            })}
-          </div>
+        <div className="p-1.5 rounded-[16px] bg-white/95 backdrop-blur-xl border border-white shadow-xl max-h-[210px] overflow-y-auto space-y-1">
+          {options.map((opt) => {
+            const isActive = opt.value === value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full min-h-[40px] px-3 rounded-[12px] text-xs font-semibold flex items-center justify-between gap-2 transition ${
+                  isActive
+                    ? "bg-[#5b8270] text-white shadow-sm"
+                    : "bg-white/70 text-slate-800 hover:bg-slate-100/80"
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {isActive && <Check size={14} strokeWidth={2.4} className="shrink-0" />}
+              </button>
+            );
+          })}
         </div>
       </div>
     </div>

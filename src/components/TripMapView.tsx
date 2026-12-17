@@ -52,8 +52,8 @@ function saveCustomOrderMap(map: Record<string, string[]>): void {
 
 function createFootprintSvg(color: string, angleDeg: number, isLeft: boolean): string {
   const mirror = isLeft ? "" : "scale(-1,1)";
-  return `<div style="transform:translate(-50%,-50%) rotate(${angleDeg.toFixed(1)}deg) ${mirror};width:10px;height:10px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
-    <svg width="8" height="10" viewBox="0 0 10 14" fill="${color}" opacity="0.82" xmlns="http://www.w3.org/2000/svg">
+  return `<div style="transform:translate(-50%,-50%) rotate(${angleDeg.toFixed(1)}deg) ${mirror};width:20px;height:20px;display:flex;align-items:center;justify-content:center;pointer-events:none;">
+    <svg width="16" height="20" viewBox="0 0 10 14" fill="${color}" opacity="0.82" xmlns="http://www.w3.org/2000/svg">
       <ellipse cx="5" cy="9.8" rx="2.4" ry="3.4"/>
       <circle cx="2.5" cy="4.2" r="1.15"/>
       <circle cx="4.8" cy="3.1" r="1.2"/>
@@ -80,6 +80,7 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const dragMetaRef = useRef<{
     timer: number | null;
+    active: boolean;
     startY: number;
     currentIdx: number;
     itemHeight: number;
@@ -254,23 +255,30 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
     dateKey: string,
     ids: string[]
   ) => {
+    e.stopPropagation();
     const startY = e.clientY;
-    const itemHeight = e.currentTarget.getBoundingClientRect().height + 8;
+    const rowEl = e.currentTarget.closest("[data-order-row]") as HTMLElement | null;
+    const itemHeight = (rowEl ? rowEl.getBoundingClientRect().height : 48) + 8;
     const targetId = ids[idx];
-    const el = e.currentTarget;
+    const handleEl = e.currentTarget;
+    const pointerId = e.pointerId;
+
+    try {
+      handleEl.setPointerCapture(pointerId);
+    } catch {
+      // 忽略 capture 失敗
+    }
 
     const timer = window.setTimeout(() => {
-      try {
-        el.setPointerCapture(e.pointerId);
-      } catch {
-        // 忽略 capture 失敗
-      }
+      if (!dragMetaRef.current) return;
+      dragMetaRef.current.active = true;
       setDraggingId(targetId);
       setDragOffsetY(0);
-    }, 220);
+    }, 200);
 
     dragMetaRef.current = {
       timer,
+      active: false,
       startY,
       currentIdx: idx,
       itemHeight,
@@ -283,8 +291,8 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
     const meta = dragMetaRef.current;
     if (!meta) return;
 
-    if (!draggingId) {
-      if (Math.abs(e.clientY - meta.startY) > 10 && meta.timer) {
+    if (!meta.active) {
+      if (Math.abs(e.clientY - meta.startY) > 12 && meta.timer) {
         window.clearTimeout(meta.timer);
         meta.timer = null;
       }
@@ -307,9 +315,11 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
       meta.currentIdx = nextIdx;
       setDragOffsetY(e.clientY - meta.startY);
 
-      const nextOrderMap = { ...orderMap, [meta.dateKey]: updatedIds };
-      setOrderMap(nextOrderMap);
-      saveCustomOrderMap(nextOrderMap);
+      setOrderMap((prev) => {
+        const nextOrderMap = { ...prev, [meta.dateKey]: updatedIds };
+        saveCustomOrderMap(nextOrderMap);
+        return nextOrderMap;
+      });
     }
   };
 
@@ -419,25 +429,21 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
             })}
           </div>
 
-          {activeGroup && (
-            <div className="space-y-2 select-none">
-              {activeGroup.items.map((item, idx) => {
+          <div className="h-[320px] max-h-[50dvh] overflow-y-auto pr-0.5 space-y-2 select-none">
+            {activeGroup &&
+              activeGroup.items.map((item, idx) => {
                 const isDragging = draggingId === item.expense.id;
                 const ids = activeGroup.items.map((x) => x.expense.id);
                 return (
                   <div
                     key={item.expense.id}
-                    onPointerDown={(e) => handleRowPointerDown(e, idx, activeGroup.date, ids)}
-                    onPointerMove={handleRowPointerMove}
-                    onPointerUp={handleRowPointerEnd}
-                    onPointerCancel={handleRowPointerEnd}
+                    data-order-row="true"
                     style={{
                       transform: isDragging ? `translateY(${dragOffsetY}px) scale(1.03)` : "translateY(0)",
                       transition: isDragging
                         ? "box-shadow 150ms ease"
                         : "transform 180ms cubic-bezier(0.22, 1, 0.36, 1)",
                       zIndex: isDragging ? 30 : 1,
-                      touchAction: isDragging ? "none" : "pan-y",
                     }}
                     className={`relative flex items-center gap-3 px-3 py-2.5 rounded-[16px] border ${
                       isDragging
@@ -445,8 +451,15 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
                         : "bg-white/80 border-white/95 shadow-sm"
                     }`}
                   >
-                    {/* 2 條橫線拖曳把手 */}
-                    <div className="flex flex-col gap-1 py-1 px-0.5 shrink-0 text-slate-400">
+                    {/* 2 條橫線拖曳把手（touch-action: none 確保長按移動不觸發捲動取消） */}
+                    <div
+                      onPointerDown={(e) => handleRowPointerDown(e, idx, activeGroup.date, ids)}
+                      onPointerMove={handleRowPointerMove}
+                      onPointerUp={handleRowPointerEnd}
+                      onPointerCancel={handleRowPointerEnd}
+                      style={{ touchAction: "none" }}
+                      className="flex flex-col gap-1 -ml-1 px-2 py-2 shrink-0 text-slate-400 cursor-grab active:cursor-grabbing"
+                    >
                       <span className="block w-4 h-[2px] rounded-full bg-current" />
                       <span className="block w-4 h-[2px] rounded-full bg-current" />
                     </div>
@@ -462,8 +475,7 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
                   </div>
                 );
               })}
-            </div>
-          )}
+          </div>
         </div>
       </GlassModal>
     </div>

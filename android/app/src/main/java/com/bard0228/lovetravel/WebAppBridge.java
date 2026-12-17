@@ -8,6 +8,7 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebView;
 import android.widget.Toast;
 
 import org.json.JSONArray;
@@ -34,9 +35,11 @@ public class WebAppBridge {
     };
 
     private final Activity activity;
+    private final WebView webView;
 
-    public WebAppBridge(Activity activity) {
+    public WebAppBridge(Activity activity, WebView webView) {
         this.activity = activity;
+        this.webView = webView;
     }
 
     @JavascriptInterface
@@ -99,6 +102,18 @@ public class WebAppBridge {
                     Toast.makeText(activity, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show()
             );
         }
+    }
+
+    @JavascriptInterface
+    public void testAiConnectionAsync(String configJson, String callbackName) {
+        new Thread(() -> {
+            String resultJson = testAiConnection(configJson);
+            if (webView != null && callbackName != null && !callbackName.isEmpty()) {
+                final String script = "window[" + JSONObject.quote(callbackName) + "] && window["
+                        + JSONObject.quote(callbackName) + "](" + resultJson + ");";
+                webView.post(() -> webView.evaluateJavascript(script, null));
+            }
+        }).start();
     }
 
     @JavascriptInterface

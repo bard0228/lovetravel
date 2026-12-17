@@ -59,7 +59,7 @@ public abstract class BaseWebActivity extends Activity {
             settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
         }
 
-        webView.addJavascriptInterface(new WebAppBridge(this), "LoveTravelAndroid");
+        webView.addJavascriptInterface(new WebAppBridge(this, webView), "LoveTravelAndroid");
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, android.webkit.WebResourceRequest request) {
