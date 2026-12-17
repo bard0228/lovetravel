@@ -38,6 +38,11 @@ export const ExpenseDetailModal: React.FC<ExpenseDetailModalProps> = ({
             <div className="text-xs font-semibold text-slate-500 tabular-nums mt-1">
               {formatForeign(expense.originalAmount, expense.originalCurrency)}
             </div>
+            {expense.originalCurrency !== "TWD" && (
+              <div className="text-[11px] font-medium text-[#5b8270] tabular-nums mt-1">
+                匯率 1 {expense.originalCurrency} = {Number(expense.exchangeRate || 1).toFixed(4)} TWD
+              </div>
+            )}
           </div>
 
           <div className="space-y-2 text-sm">

@@ -87,6 +87,8 @@ export interface LoveTravelAndroidBridge {
   startBackgroundAnalysis?: (payloadJson: string) => void;
   consumePendingResults?: () => string;
   showNotification?: (title: string, body: string) => void;
+  exportHtmlReport?: (filename: string, html: string) => void;
+  testAiConnection?: (configJson: string) => string;
 }
 
 declare global {

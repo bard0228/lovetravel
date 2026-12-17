@@ -146,11 +146,18 @@ export function buildTripReportHtml(trip: Trip, expenses: ExpenseItem[]): string
 
 export function downloadTripReportHtml(trip: Trip, expenses: ExpenseItem[]): void {
   const htmlContent = buildTripReportHtml(trip, expenses);
+  const filename = `${trip.name || "旅記"}_旅記報告.html`;
+
+  if (window.LoveTravelAndroid?.exportHtmlReport) {
+    window.LoveTravelAndroid.exportHtmlReport(filename, htmlContent);
+    return;
+  }
+
   const blob = new Blob([htmlContent], { type: "text/html;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `${trip.name}_旅記報告.html`;
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

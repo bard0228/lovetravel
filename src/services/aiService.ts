@@ -236,6 +236,17 @@ async function testOpenRouterConnection(config: AiEngineConfig): Promise<Connect
 }
 
 export async function testAiConnections(config: AiEngineConfig): Promise<ConnectionTestResult[]> {
+  if (window.LoveTravelAndroid?.testAiConnection) {
+    try {
+      const raw = window.LoveTravelAndroid.testAiConnection(JSON.stringify(config));
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed as ConnectionTestResult[];
+      }
+    } catch {
+      // 若橋接異常則退回前端 fetch
+    }
+  }
   const results: ConnectionTestResult[] = [];
   if (config.geminiApiKey.trim()) {
     results.push(await testGeminiConnection(config));

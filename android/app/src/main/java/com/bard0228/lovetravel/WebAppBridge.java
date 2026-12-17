@@ -1,15 +1,38 @@
 package com.bard0228.lovetravel;
 
 import android.app.Activity;
+import android.content.ContentValues;
 import android.content.Intent;
+import android.net.Uri;
 import android.os.Build;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.webkit.JavascriptInterface;
+import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 public class WebAppBridge {
+    private static final String[] OPENROUTER_MODELS = new String[]{
+            "google/gemma-3-27b-it:free",
+            "qwen/qwen2.5-vl-72b-instruct:free",
+            "meta-llama/llama-3.2-11b-vision-instruct:free",
+            "openrouter/free"
+    };
+
     private final Activity activity;
 
     public WebAppBridge(Activity activity) {
@@ -32,9 +55,213 @@ public class WebAppBridge {
     }
 
     @JavascriptInterface
+    public void exportHtmlReport(String filename, String htmlContent) {
+        try {
+            String safeName = (filename == null || filename.trim().isEmpty())
+                    ? "lovetravel_report.html"
+                    : filename.replaceAll("[\\\\/:*?\"<>|]", "_");
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.Downloads.DISPLAY_NAME, safeName);
+                values.put(MediaStore.Downloads.MIME_TYPE, "text/html");
+                values.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+                Uri uri = activity.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+                if (uri != null) {
+                    try (OutputStream os = activity.getContentResolver().openOutputStream(uri)) {
+                        if (os != null) {
+                            os.write(htmlContent.getBytes(StandardCharsets.UTF_8));
+                        }
+                    }
+                    activity.runOnUiThread(() ->
+                            Toast.makeText(activity, "已匯出至下載資料夾：" + safeName, Toast.LENGTH_LONG).show()
+                    );
+                    Intent viewIntent = new Intent(Intent.ACTION_VIEW);
+                    viewIntent.setDataAndType(uri, "text/html");
+                    viewIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    try {
+                        activity.startActivity(Intent.createChooser(viewIntent, "開啟旅記報告"));
+                    } catch (Exception ignored) {
+                    }
+                    return;
+                }
+            }
+
+            File outFile = new File(activity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), safeName);
+            try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                fos.write(htmlContent.getBytes(StandardCharsets.UTF_8));
+            }
+            activity.runOnUiThread(() ->
+                    Toast.makeText(activity, "已匯出：" + outFile.getAbsolutePath(), Toast.LENGTH_LONG).show()
+            );
+        } catch (Exception e) {
+            activity.runOnUiThread(() ->
+                    Toast.makeText(activity, "匯出失敗：" + e.getMessage(), Toast.LENGTH_LONG).show()
+            );
+        }
+    }
+
+    @JavascriptInterface
+    public String testAiConnection(String configJson) {
+        JSONArray results = new JSONArray();
+        try {
+            JSONObject cfg = new JSONObject(configJson);
+            String geminiKey = cfg.optString("geminiApiKey", "").trim();
+            String geminiModel = cfg.optString("geminiModel", "gemini-2.5-flash").trim();
+            if (geminiModel.isEmpty()) geminiModel = "gemini-2.5-flash";
+            String thinkingMode = cfg.optString("geminiThinkingMode", "balance");
+            String openRouterKey = cfg.optString("openRouterApiKey", "").trim();
+
+            if (!geminiKey.isEmpty()) {
+                results.put(runGeminiTest(geminiKey, geminiModel, thinkingMode));
+            }
+            if (!openRouterKey.isEmpty()) {
+                results.put(runOpenRouterTest(openRouterKey));
+            }
+        } catch (Exception e) {
+            try {
+                results.put(new JSONObject()
+                        .put("ok", false)
+                        .put("provider", "gemini")
+                        .put("model", "")
+                        .put("latencyMs", 0)
+                        .put("message", "設定格式錯誤：" + e.getMessage()));
+            } catch (Exception ignored) {
+            }
+        }
+        return results.toString();
+    }
+
+    private JSONObject runGeminiTest(String apiKey, String model, String thinkingMode) throws Exception {
+        long start = System.currentTimeMillis();
+        String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/"
+                + URLEncoder.encode(model, "UTF-8")
+                + ":generateContent?key="
+                + URLEncoder.encode(apiKey, "UTF-8");
+        int budget = "fast".equals(thinkingMode) ? 0 : ("hard".equals(thinkingMode) ? 8192 : 2048);
+
+        HttpResult res = postGeminiTest(endpoint, budget, true);
+        if (res.code == 400 && res.body.toLowerCase(Locale.US).contains("thinking")) {
+            res = postGeminiTest(endpoint, budget, false);
+        }
+        long latency = System.currentTimeMillis() - start;
+        boolean ok = res.code >= 200 && res.code < 300;
+        String msg = ok
+                ? "Gemini 連線成功（" + model + "・" + thinkingMode.toUpperCase(Locale.US) + "・" + latency + "ms）"
+                : "Gemini 連線失敗 (" + res.code + ")：" + extractErr(res.body);
+        return new JSONObject()
+                .put("ok", ok)
+                .put("provider", "gemini")
+                .put("model", model)
+                .put("latencyMs", latency)
+                .put("message", msg);
+    }
+
+    private HttpResult postGeminiTest(String endpoint, int budget, boolean withThinking) {
+        try {
+            JSONObject genCfg = new JSONObject().put("maxOutputTokens", 16);
+            if (withThinking) {
+                genCfg.put("thinkingConfig", new JSONObject().put("thinkingBudget", budget));
+            }
+            JSONObject body = new JSONObject()
+                    .put("contents", new JSONArray().put(
+                            new JSONObject().put("role", "user").put("parts",
+                                    new JSONArray().put(new JSONObject().put("text", "Reply OK")))))
+                    .put("generationConfig", genCfg);
+            return postJson(endpoint, body.toString(), null);
+        } catch (Exception e) {
+            return new HttpResult(0, e.getMessage() != null ? e.getMessage() : "網路異常");
+        }
+    }
+
+    private JSONObject runOpenRouterTest(String apiKey) throws Exception {
+        long start = System.currentTimeMillis();
+        String lastErr = "無法連線";
+        for (String model : OPENROUTER_MODELS) {
+            JSONObject body = new JSONObject()
+                    .put("model", model)
+                    .put("max_tokens", 16)
+                    .put("messages", new JSONArray().put(
+                            new JSONObject().put("role", "user").put("content", "Reply OK")));
+            HttpResult res = postJson("https://openrouter.ai/api/v1/chat/completions", body.toString(), apiKey);
+            long latency = System.currentTimeMillis() - start;
+            if (res.code >= 200 && res.code < 300) {
+                return new JSONObject()
+                        .put("ok", true)
+                        .put("provider", "openrouter")
+                        .put("model", model)
+                        .put("latencyMs", latency)
+                        .put("message", "OpenRouter 連線成功（" + model + "・" + latency + "ms）");
+            }
+            lastErr = "(" + res.code + ") " + extractErr(res.body);
+            if (res.code == 401 || res.code == 403) break;
+        }
+        return new JSONObject()
+                .put("ok", false)
+                .put("provider", "openrouter")
+                .put("model", OPENROUTER_MODELS[0])
+                .put("latencyMs", System.currentTimeMillis() - start)
+                .put("message", "OpenRouter 連線失敗：" + lastErr);
+    }
+
+    private HttpResult postJson(String urlStr, String jsonBody, String bearerToken) {
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(20000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            if (bearerToken != null) {
+                conn.setRequestProperty("Authorization", "Bearer " + bearerToken);
+                conn.setRequestProperty("HTTP-Referer", "https://bard0228.github.io/lovetravel/");
+                conn.setRequestProperty("X-Title", "LoveTravel Ledger");
+            }
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(jsonBody.getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            InputStream is = code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream();
+            StringBuilder sb = new StringBuilder();
+            if (is != null) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+            }
+            return new HttpResult(code, sb.toString());
+        } catch (Exception e) {
+            return new HttpResult(0, e.getMessage() != null ? e.getMessage() : "網路異常");
+        }
+    }
+
+    private static String extractErr(String raw) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            if (obj.has("error")) {
+                JSONObject err = obj.optJSONObject("error");
+                if (err != null && err.has("message")) {
+                    String m = err.getString("message");
+                    return m.substring(0, Math.min(140, m.length()));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return raw.length() > 140 ? raw.substring(0, 140) : raw;
+    }
+
+    private static final class HttpResult {
+        final int code;
+        final String body;
+        HttpResult(int code, String body) {
+            this.code = code;
+            this.body = body;
+        }
+    }
+
+    @JavascriptInterface
     public void startBackgroundAnalysis(String payloadJson) {
         try {
-            // 寫入暫存檔避免 Intent Binder 1MB 上限（多張高解析壓縮圖）
             File jobFile = new File(activity.getCacheDir(), "ai_job_" + System.currentTimeMillis() + ".json");
             try (FileOutputStream fos = new FileOutputStream(jobFile)) {
                 fos.write(payloadJson.getBytes(StandardCharsets.UTF_8));

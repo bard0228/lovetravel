@@ -13,9 +13,9 @@
 
     <application
         android:allowBackup="true"
-        android:icon="@drawable/ic_money_bag"
+        android:icon="@drawable/ic_launcher_app"
         android:label="旅記"
-        android:roundIcon="@drawable/ic_money_bag"
+        android:roundIcon="@drawable/ic_launcher_app"
         android:supportsRtl="true"
         android:theme="@style/Theme.LoveTravel.Main"
         android:usesCleartextTraffic="false">

@@ -1,4 +1,5 @@
 const SHEET_ID = "1Y6CyKLqJg2iR_YJa4WmaF6m3f771bmFuASqxVCXQxIw";
+const ROOT_DRIVE_FOLDER_ID = "1lrsvdUMecQYx_OPLjM_lXmFg6DPR8bBo";
 
 function verifyToken_(providedToken) {
   const expected = PropertiesService.getScriptProperties().getProperty("SYNC_TOKEN");
@@ -25,6 +26,42 @@ function sanitizeSheetCell_(val) {
     return "'" + s;
   }
   return s;
+}
+
+function getOrCreateSubFolder_(parent, name) {
+  const it = parent.getFoldersByName(name);
+  if (it.hasNext()) return it.next();
+  return parent.createFolder(name);
+}
+
+function uploadDataUrlToDrive_(tripMap, tripId, img) {
+  try {
+    if (!img || !img.dataUrl || !String(img.dataUrl).startsWith("data:")) return null;
+    const match = String(img.dataUrl).match(/^data:([^;]+);base64,(.+)$/);
+    if (!match) return null;
+    const mimeType = match[1] || "image/jpeg";
+    const bytes = Utilities.base64Decode(match[2]);
+    const ext = mimeType.indexOf("png") >= 0 ? "png" : "jpg";
+    const fileName = (img.name && String(img.name).trim()) || ((img.id || ("photo_" + Date.now())) + "." + ext);
+
+    const rootFolder = DriveApp.getFolderById(ROOT_DRIVE_FOLDER_ID);
+    const trip = tripMap[tripId];
+    let tripFolder = null;
+    if (trip && trip.driveFolderId) {
+      try { tripFolder = DriveApp.getFolderById(trip.driveFolderId); } catch (_) {}
+    }
+    if (!tripFolder) {
+      const folderName = trip ? ((trip.startDate || "").slice(0, 7) + "_" + (trip.name || tripId)) : ("trip_" + (tripId || "default"));
+      tripFolder = getOrCreateSubFolder_(rootFolder, folderName);
+    }
+    const photosFolder = getOrCreateSubFolder_(tripFolder, "photos");
+    const blob = Utilities.newBlob(bytes, mimeType, fileName);
+    const file = photosFolder.createFile(blob);
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+    return "https://drive.google.com/file/d/" + file.getId() + "/view";
+  } catch (_) {
+    return null;
+  }
 }
 
 function doGet(e) {
@@ -64,7 +101,9 @@ function doPost(e) {
   if (!verifyToken_(body.token)) return unauthorizedResponse_();
 
   const ss = SpreadsheetApp.openById(SHEET_ID);
+  const tripMap = {};
   if (Array.isArray(body.trips)) {
+    body.trips.forEach((t) => { if (t && t.id) tripMap[t.id] = t; });
     writeSheetObjects_(ss.getSheetByName("Trips"),
       ["id","name","destination","defaultCurrency","budgetTwd","startDate","endDate","driveFolderId","updatedAt"],
       body.trips
@@ -85,13 +124,18 @@ function doPost(e) {
 
     const currentDriveFileIds = new Set();
     const rows = body.expenses.map((x) => {
-      (x.images || []).forEach((img) => {
-        const fid = extractDriveFileId_(img.driveUrl);
+      const processedImages = (x.images || []).map((img) => {
+        let driveUrl = img.driveUrl;
+        if (!driveUrl && img.dataUrl) {
+          driveUrl = uploadDataUrlToDrive_(tripMap, x.tripId, img) || undefined;
+        }
+        const fid = extractDriveFileId_(driveUrl);
         if (fid) currentDriveFileIds.add(fid);
+        return { id: img.id, typeHint: img.typeHint, name: img.name, driveUrl };
       });
       return {
         ...x,
-        imagesJson: JSON.stringify((x.images || []).map((img) => ({ id: img.id, typeHint: img.typeHint, name: img.name, driveUrl: img.driveUrl })))
+        imagesJson: JSON.stringify(processedImages)
       };
     });
 

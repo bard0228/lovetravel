@@ -1,9 +1,9 @@
 {
-  "generated_at": "2026-12-16 21:48:34 (Asia/Taipei)",
+  "generated_at": "2026-12-17 15:34:51 (Asia/Taipei)",
   "root": "lovetravel",
   "stats": {
-    "files": 41,
-    "edges": 68,
+    "files": 43,
+    "edges": 73,
     "communities": 5
   },
   "god_nodes": [
@@ -11,7 +11,7 @@
       "file": "src/types.ts",
       "in_degree": 14,
       "out_degree": 0,
-      "lines": 97
+      "lines": 99
     },
     {
       "file": "src/utils/currencies.ts",
@@ -32,6 +32,12 @@
       "lines": 53
     },
     {
+      "file": "src/utils/taiwanTime.ts",
+      "in_degree": 5,
+      "out_degree": 0,
+      "lines": 26
+    },
+    {
       "file": "src/components/CategoryIcon.tsx",
       "in_degree": 4,
       "out_degree": 1,
@@ -44,16 +50,10 @@
       "lines": 45
     },
     {
-      "file": "src/utils/taiwanTime.ts",
-      "in_degree": 4,
-      "out_degree": 0,
-      "lines": 26
-    },
-    {
       "file": "src/services/aiService.ts",
       "in_degree": 3,
       "out_degree": 3,
-      "lines": 682
+      "lines": 693
     },
     {
       "file": "src/components/ConfirmDeleteModal.tsx",
@@ -91,7 +91,9 @@
       "src/components/ConfirmDeleteModal.tsx",
       "src/components/ExpenseDetailModal.tsx",
       "src/components/ExpenseFormModal.tsx",
+      "src/components/GlassDatePicker.tsx",
       "src/components/GlassModal.tsx",
+      "src/components/GlassSelect.tsx",
       "src/components/ImageLightboxModal.tsx",
       "src/components/MiniCalculator.tsx",
       "src/components/StatsView.tsx",
@@ -169,7 +171,7 @@
       "imports": []
     },
     "android/app/src/main/java/com/bard0228/lovetravel/WebAppBridge.java": {
-      "lines": 67,
+      "lines": 294,
       "group": "android",
       "symbols": [
         "WebAppBridge"
@@ -193,7 +195,7 @@
       "imports": []
     },
     "src/App.tsx": {
-      "lines": 1262,
+      "lines": 1263,
       "group": "src",
       "symbols": [
         "App",
@@ -254,7 +256,7 @@
       ]
     },
     "src/components/ExpenseDetailModal.tsx": {
-      "lines": 165,
+      "lines": 170,
       "group": "src",
       "symbols": [],
       "imports": [
@@ -269,19 +271,24 @@
       ]
     },
     "src/components/ExpenseFormModal.tsx": {
-      "lines": 591,
+      "lines": 667,
       "group": "src",
       "symbols": [
         "handleAutoFiles",
+        "handleCurrencyChange",
         "handleFiles",
         "handleLocate",
-        "handleSubmit",
-        "toggleImageType"
+        "handleSubmitAuto",
+        "handleSubmitManual",
+        "toggleImageType",
+        "tripOptions"
       ],
       "imports": [
         "src/components/CategoryIcon.tsx",
         "src/components/ConfirmDeleteModal.tsx",
+        "src/components/GlassDatePicker.tsx",
         "src/components/GlassModal.tsx",
+        "src/components/GlassSelect.tsx",
         "src/components/ImageLightboxModal.tsx",
         "src/components/MiniCalculator.tsx",
         "src/services/aiService.ts",
@@ -293,8 +300,27 @@
         "src/utils/taiwanTime.ts"
       ]
     },
+    "src/components/GlassDatePicker.tsx": {
+      "lines": 194,
+      "group": "src",
+      "symbols": [
+        "formatYmd",
+        "openPicker",
+        "parseYmd",
+        "shiftMonth"
+      ],
+      "imports": [
+        "src/utils/taiwanTime.ts"
+      ]
+    },
     "src/components/GlassModal.tsx": {
       "lines": 53,
+      "group": "src",
+      "symbols": [],
+      "imports": []
+    },
+    "src/components/GlassSelect.tsx": {
+      "lines": 93,
       "group": "src",
       "symbols": [],
       "imports": []
@@ -309,11 +335,12 @@
       ]
     },
     "src/components/MiniCalculator.tsx": {
-      "lines": 74,
+      "lines": 135,
       "group": "src",
       "symbols": [
         "append",
-        "evaluate"
+        "evaluate",
+        "evaluateSafeExpression"
       ],
       "imports": []
     },
@@ -328,7 +355,7 @@
       ]
     },
     "src/components/SyncSettingsModal.tsx": {
-      "lines": 451,
+      "lines": 434,
       "group": "src",
       "symbols": [
         "handleExportJson",
@@ -344,13 +371,17 @@
       ]
     },
     "src/components/TripFormModal.tsx": {
-      "lines": 147,
+      "lines": 160,
       "group": "src",
       "symbols": [
-        "handleSubmit"
+        "formatAccountingNumber",
+        "handleSubmit",
+        "parseAccountingNumber"
       ],
       "imports": [
+        "src/components/GlassDatePicker.tsx",
         "src/components/GlassModal.tsx",
+        "src/components/GlassSelect.tsx",
         "src/types.ts",
         "src/utils/currencies.ts",
         "src/utils/taiwanTime.ts",
@@ -381,7 +412,7 @@
       ]
     },
     "src/services/aiService.ts": {
-      "lines": 682,
+      "lines": 693,
       "group": "src",
       "symbols": [
         "analyzeReceiptImages",
@@ -434,7 +465,7 @@
       "imports": []
     },
     "src/types.ts": {
-      "lines": 97,
+      "lines": 99,
       "group": "src",
       "symbols": [],
       "imports": []
@@ -477,7 +508,7 @@
       ]
     },
     "src/utils/exportTripHtmlReport.ts": {
-      "lines": 158,
+      "lines": 165,
       "group": "src",
       "symbols": [
         "buildTripReportHtml",
@@ -733,7 +764,17 @@
     },
     {
       "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/GlassDatePicker.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
       "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/ExpenseFormModal.tsx",
+      "to": "src/components/GlassSelect.tsx",
       "type": "EXTRACTED"
     },
     {
@@ -782,6 +823,11 @@
       "type": "EXTRACTED"
     },
     {
+      "from": "src/components/GlassDatePicker.tsx",
+      "to": "src/utils/taiwanTime.ts",
+      "type": "EXTRACTED"
+    },
+    {
       "from": "src/components/ImageLightboxModal.tsx",
       "to": "src/types.ts",
       "type": "EXTRACTED"
@@ -823,7 +869,17 @@
     },
     {
       "from": "src/components/TripFormModal.tsx",
+      "to": "src/components/GlassDatePicker.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
       "to": "src/components/GlassModal.tsx",
+      "type": "EXTRACTED"
+    },
+    {
+      "from": "src/components/TripFormModal.tsx",
+      "to": "src/components/GlassSelect.tsx",
       "type": "EXTRACTED"
     },
     {

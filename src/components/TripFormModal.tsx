@@ -4,12 +4,27 @@ import { SUPPORTED_CURRENCIES } from "../utils/currencies";
 import { getTaiwanTimeInfo } from "../utils/taiwanTime";
 import { normalizeDate } from "../utils/tripDates";
 import { GlassModal } from "./GlassModal";
+import { GlassSelect } from "./GlassSelect";
+import { GlassDatePicker } from "./GlassDatePicker";
 
 interface TripFormModalProps {
   isOpen: boolean;
   editingTrip?: Trip | null;
   onClose: () => void;
   onSave: (trip: Trip) => void;
+}
+
+function formatAccountingNumber(raw: string): string {
+  const digits = raw.replace(/[^0-9]/g, "");
+  if (!digits) return "";
+  return Number(digits).toLocaleString("en-US");
+}
+
+function parseAccountingNumber(formatted: string): number | null {
+  const digits = formatted.replace(/[^0-9]/g, "");
+  if (!digits) return null;
+  const n = Number(digits);
+  return Number.isFinite(n) ? n : null;
 }
 
 export const TripFormModal: React.FC<TripFormModalProps> = ({
@@ -33,7 +48,7 @@ export const TripFormModal: React.FC<TripFormModalProps> = ({
         setDefaultCurrency(editingTrip.defaultCurrency);
         setStartDate(normalizeDate(editingTrip.startDate));
         setEndDate(normalizeDate(editingTrip.endDate));
-        setBudgetStr(editingTrip.budgetTwd ? String(editingTrip.budgetTwd) : "");
+        setBudgetStr(editingTrip.budgetTwd ? editingTrip.budgetTwd.toLocaleString("en-US") : "");
       } else {
         setName("");
         setDestination("");
@@ -55,13 +70,18 @@ export const TripFormModal: React.FC<TripFormModalProps> = ({
       defaultCurrency,
       startDate,
       endDate: endDate.trim() || undefined,
-      budgetTwd: budgetStr.trim() ? Number(budgetStr) : null,
+      budgetTwd: parseAccountingNumber(budgetStr),
       driveFolderId: editingTrip?.driveFolderId,
       updatedAt: new Date().toISOString(),
     };
     onSave(trip);
     onClose();
   };
+
+  const currencyOptions = Object.values(SUPPORTED_CURRENCIES).map((c) => ({
+    value: c.code,
+    label: `${c.code} ${c.name}`,
+  }));
 
   return (
     <GlassModal isOpen={isOpen} title={editingTrip ? "編輯旅程" : "建立新旅程"} onClose={onClose}>
@@ -74,7 +94,7 @@ export const TripFormModal: React.FC<TripFormModalProps> = ({
             placeholder="東京秋楓之旅"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
+            className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
           />
         </div>
         <div className="grid grid-cols-2 gap-2.5">
@@ -85,54 +105,47 @@ export const TripFormModal: React.FC<TripFormModalProps> = ({
               placeholder="東京"
               value={destination}
               onChange={(e) => setDestination(e.target.value)}
-              className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
+              className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
             />
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">預設幣別</label>
-            <select
+            <GlassSelect
+              title="預設幣別"
               value={defaultCurrency}
-              onChange={(e) => setDefaultCurrency(e.target.value)}
-              className="w-full min-h-[46px] px-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-            >
-              {Object.values(SUPPORTED_CURRENCIES).map((c) => (
-                <option key={c.code} value={c.code}>
-                  {c.code} {c.name}
-                </option>
-              ))}
-            </select>
+              options={currencyOptions}
+              onChange={setDefaultCurrency}
+            />
           </div>
         </div>
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="block text-xs font-semibold text-slate-600 mb-1">啟程日期</label>
-            <input
-              type="date"
-              required
+            <GlassDatePicker
+              title="啟程日期"
               value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className="w-full min-h-[46px] px-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
+              onChange={setStartDate}
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">回程日期 (選填)</label>
-            <input
-              type="date"
+            <label className="block text-xs font-semibold text-slate-600 mb-1">回程日期</label>
+            <GlassDatePicker
+              title="回程日期"
               value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className="w-full min-h-[46px] px-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
+              onChange={setEndDate}
+              allowClear
             />
           </div>
         </div>
         <div>
-          <label className="block text-xs font-semibold text-slate-600 mb-1">預算 TWD (選填)</label>
+          <label className="block text-xs font-semibold text-slate-600 mb-1">預算 TWD</label>
           <input
-            type="number"
+            type="text"
             inputMode="numeric"
-            placeholder="80000"
+            placeholder="80,000"
             value={budgetStr}
-            onChange={(e) => setBudgetStr(e.target.value)}
-            className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
+            onChange={(e) => setBudgetStr(formatAccountingNumber(e.target.value))}
+            className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
           />
         </div>
         <button

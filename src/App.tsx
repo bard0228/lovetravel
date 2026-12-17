@@ -575,6 +575,7 @@ export default function App() {
             trip={activeTrip}
             trips={trips}
             rates={rates}
+            defaultEntryMode="auto"
             onClose={() => {
               setIsExpenseModalOpen(false);
               window.LoveTravelAndroid?.closeQuickAdd?.();

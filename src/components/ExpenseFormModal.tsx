@@ -20,6 +20,8 @@ import { hasAnyAiKey, loadAiConfig } from "../services/aiService";
 import { CATEGORY_COLORS, CATEGORY_LIST } from "./CategoryIcon";
 import { MiniCalculator } from "./MiniCalculator";
 import { GlassModal } from "./GlassModal";
+import { GlassSelect } from "./GlassSelect";
+import { GlassDatePicker } from "./GlassDatePicker";
 import { ImageLightboxModal } from "./ImageLightboxModal";
 import { ConfirmDeleteModal } from "./ConfirmDeleteModal";
 
@@ -36,6 +38,7 @@ interface ExpenseFormModalProps {
   trips?: Trip[];
   rates: Record<string, number>;
   editingExpense?: ExpenseItem | null;
+  defaultEntryMode?: "manual" | "auto";
   onClose: () => void;
   onSave: (expense: ExpenseItem) => void;
   onStartAutoAnalyze?: (request: AutoAnalyzeRequest) => void;
@@ -50,14 +53,17 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   trips,
   rates,
   editingExpense,
+  defaultEntryMode = "manual",
   onClose,
   onSave,
   onStartAutoAnalyze,
   onOpenAiSettings,
 }) => {
-  const [entryMode, setEntryMode] = useState<"manual" | "auto">("manual");
+  const [entryMode, setEntryMode] = useState<"manual" | "auto">(defaultEntryMode);
   const [selectedTripId, setSelectedTripId] = useState(trip.id);
   const [singleMode, setSingleMode] = useState(false);
+  const [autoImages, setAutoImages] = useState<CompressedImage[]>([]);
+  const [autoCoordinates, setAutoCoordinates] = useState<string | undefined>(undefined);
   const [isPreparingAuto, setIsPreparingAuto] = useState(false);
   const [autoError, setAutoError] = useState("");
 
@@ -65,6 +71,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [category, setCategory] = useState<CategoryType>("吃喝");
   const [amountStr, setAmountStr] = useState("");
   const [currency, setCurrency] = useState(trip.defaultCurrency || "JPY");
+  const [lockedRate, setLockedRate] = useState<number>(1);
   const [date, setDate] = useState("");
   const [merchant, setMerchant] = useState("");
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("信用卡");
@@ -73,8 +80,9 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [images, setImages] = useState<CompressedImage[]>([]);
   const [showCalc, setShowCalc] = useState(false);
   const [isLocating, setIsLocating] = useState(false);
+  const [lightboxImages, setLightboxImages] = useState<CompressedImage[]>([]);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const [pendingDeleteImgId, setPendingDeleteImgId] = useState<string | null>(null);
+  const [pendingDeleteImg, setPendingDeleteImg] = useState<{ id: string; scope: "manual" | "auto" } | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
   const autoAlbumRef = useRef<HTMLInputElement | null>(null);
@@ -85,14 +93,23 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setShowCalc(false);
       setAutoError("");
       setIsPreparingAuto(false);
-      setSelectedTripId(trip.id);
+      setAutoImages([]);
+      setAutoCoordinates(undefined);
       setSingleMode(false);
       if (editingExpense) {
         setEntryMode("manual");
+        setSelectedTripId(editingExpense.tripId || trip.id);
         setTitle(editingExpense.title);
         setCategory(editingExpense.category);
         setAmountStr(String(editingExpense.originalAmount));
         setCurrency(editingExpense.originalCurrency);
+        // 編輯既有消費時鎖定當時儲存的匯率
+        setLockedRate(
+          editingExpense.exchangeRate ||
+            rates[editingExpense.originalCurrency] ||
+            SUPPORTED_CURRENCIES[editingExpense.originalCurrency]?.defaultRate ||
+            1
+        );
         setDate(editingExpense.date);
         setMerchant(editingExpense.merchant || "");
         setPaymentMethod(editingExpense.paymentMethod);
@@ -100,11 +117,14 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         setNotes(editingExpense.notes || "");
         setImages(editingExpense.images || []);
       } else {
-        setEntryMode("manual");
+        setEntryMode(defaultEntryMode);
+        setSelectedTripId(trip.id);
+        const defCurr = trip.defaultCurrency || "JPY";
         setTitle("");
         setCategory("吃喝");
         setAmountStr("");
-        setCurrency(trip.defaultCurrency || "JPY");
+        setCurrency(defCurr);
+        setLockedRate(rates[defCurr] ?? SUPPORTED_CURRENCIES[defCurr]?.defaultRate ?? 1);
         setDate(getTaiwanTimeInfo().dateStr);
         setMerchant("");
         setPaymentMethod("信用卡");
@@ -113,11 +133,17 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         setImages([]);
       }
     }
-  }, [isOpen, editingExpense, trip]);
+  }, [isOpen, editingExpense, trip, defaultEntryMode, rates]);
 
-  const rate = rates[currency] ?? SUPPORTED_CURRENCIES[currency]?.defaultRate ?? 1;
+  const handleCurrencyChange = (nextCurr: string) => {
+    setCurrency(nextCurr);
+    // 切換幣別時抓取當下即時匯率並鎖定
+    const liveRate = rates[nextCurr] ?? SUPPORTED_CURRENCIES[nextCurr]?.defaultRate ?? 1;
+    setLockedRate(liveRate);
+  };
+
   const originalAmount = parseFloat(amountStr) || 0;
-  const amountTwd = Math.round(originalAmount * rate);
+  const amountTwd = Math.round(originalAmount * lockedRate);
 
   const handleLocate = async () => {
     setIsLocating(true);
@@ -140,34 +166,38 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     e.target.value = "";
     if (!files.length) return;
 
-    const cfg = loadAiConfig();
-    if (!hasAnyAiKey(cfg)) {
-      setAutoError("尚未設定 Gemini 或 OpenRouter API 金鑰，請先至設定中心填入。");
-      return;
-    }
-
     setAutoError("");
     setIsPreparingAuto(true);
     try {
-      // 1. 壓縮前先讀原始照片 EXIF GPS → 無則抓當下手機 GPS → 仍無交給 AI 推估
       const [resolvedCoords, compressedList] = await Promise.all([
-        resolveCoordinatesBeforeAi(files),
+        autoCoordinates ? Promise.resolve(autoCoordinates) : resolveCoordinatesBeforeAi(files),
         Promise.all(files.map((f) => compressImageFile(f, "item", 1280, 0.8))),
       ]);
-
-      // 2. 交給背景分析並立即關閉視窗
-      onStartAutoAnalyze?.({
-        tripId: selectedTripId || trip.id,
-        images: compressedList,
-        coordinates: resolvedCoords,
-        singleMode,
-      });
-      onClose();
+      if (resolvedCoords && !autoCoordinates) {
+        setAutoCoordinates(resolvedCoords);
+      }
+      setAutoImages((prev) => [...prev, ...compressedList]);
     } catch (err) {
-      setAutoError(`照片處理失敗：${err instanceof Error ? err.message : String(err)}`);
+      setAutoError(err instanceof Error ? err.message : String(err));
     } finally {
       setIsPreparingAuto(false);
     }
+  };
+
+  const handleSubmitAuto = () => {
+    if (!autoImages.length) return;
+    const cfg = loadAiConfig();
+    if (!hasAnyAiKey(cfg)) {
+      setAutoError("尚未設定 API 金鑰");
+      return;
+    }
+    onStartAutoAnalyze?.({
+      tripId: selectedTripId || trip.id,
+      images: autoImages,
+      coordinates: autoCoordinates,
+      singleMode,
+    });
+    onClose();
   };
 
   const toggleImageType = (id: string) => {
@@ -180,7 +210,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     );
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmitManual = (e: React.FormEvent) => {
     e.preventDefault();
     if (!title.trim()) return;
     const item: ExpenseItem = {
@@ -190,7 +220,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       category,
       originalAmount,
       originalCurrency: currency,
-      exchangeRate: rate,
+      exchangeRate: lockedRate,
       amountTwd,
       date: date || getTaiwanTimeInfo().dateStr,
       merchant: merchant.trim() || undefined,
@@ -205,17 +235,25 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   };
 
   const aiConfigured = hasAnyAiKey(loadAiConfig());
+  const tripOptions = (trips && trips.length > 0 ? trips : [trip]).map((t) => ({
+    value: t.id,
+    label: t.name,
+  }));
+  const currencyOptions = Object.values(SUPPORTED_CURRENCIES).map((c) => ({
+    value: c.code,
+    label: `${c.code} ${c.name}`,
+  }));
+  const paymentOptions = PAYMENT_METHODS.map((m) => ({ value: m, label: m }));
 
   return (
     <>
       <GlassModal isOpen={isOpen} title={editingExpense ? "編輯消費" : "新增消費"} onClose={onClose}>
-        {/* 新增模式頂部「手動 / 自動」切換 */}
         {!editingExpense && (
-          <div className="grid grid-cols-2 gap-1.5 p-1 mb-3.5 rounded-[14px] bg-slate-900/5 border border-white/80">
+          <div className="grid grid-cols-2 gap-1.5 p-1 mb-3.5 rounded-[16px] bg-slate-900/5 border border-white/80">
             <button
               type="button"
               onClick={() => setEntryMode("manual")}
-              className={`min-h-[38px] rounded-[11px] text-xs font-bold transition-all ${
+              className={`min-h-[40px] rounded-[12px] text-xs font-bold transition-all ${
                 entryMode === "manual"
                   ? "bg-white text-slate-900 shadow-sm"
                   : "text-slate-500 hover:text-slate-700"
@@ -226,7 +264,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
             <button
               type="button"
               onClick={() => setEntryMode("auto")}
-              className={`min-h-[38px] rounded-[11px] text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+              className={`min-h-[40px] rounded-[12px] text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                 entryMode === "auto"
                   ? "bg-[#5b8270] text-white shadow-sm"
                   : "text-slate-500 hover:text-slate-700"
@@ -238,352 +276,390 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
           </div>
         )}
 
-        {entryMode === "auto" && !editingExpense ? (
-          <div className="space-y-3.5">
-            {/* 目標旅程膠囊 */}
-            {trips && trips.length > 1 && (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-[13px] bg-white/65 border border-white/90">
-                <span className="text-xs font-semibold text-slate-600 shrink-0">歸戶旅程</span>
-                <select
-                  value={selectedTripId}
-                  onChange={(e) => setSelectedTripId(e.target.value)}
-                  className="bg-transparent text-xs font-bold text-slate-800 text-right outline-none truncate max-w-[200px]"
-                >
-                  {trips.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+        {/* 固定等高容器，確保手動 / 自動切換完全無割裂感 */}
+        <div className="h-[490px] max-h-[64dvh] overflow-y-auto pr-0.5 flex flex-col">
+          {entryMode === "auto" && !editingExpense ? (
+            <div className="flex flex-col flex-1 justify-between gap-3.5">
+              <div className="space-y-3.5">
+                {tripOptions.length > 0 && (
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-600 mb-1">歸戶旅程</label>
+                    <GlassSelect
+                      title="歸戶旅程"
+                      value={selectedTripId}
+                      options={tripOptions}
+                      onChange={setSelectedTripId}
+                    />
+                  </div>
+                )}
 
-            {/* 單筆消費彙總開關 */}
-            <div className="flex items-center justify-between gap-3 px-3 py-2.5 rounded-[14px] bg-white/65 border border-white/90">
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 text-xs font-bold text-slate-800">
-                  <Layers size={14} className="text-[#5b8270]" />
-                  <span>視為單筆消費彙總</span>
+                <div className="flex items-center justify-between gap-3 px-3.5 py-3 rounded-[16px] bg-white/70 border border-white/90">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-800">
+                    <Layers size={15} strokeWidth={2} className="text-[#5b8270]" />
+                    <span>視為單筆消費彙總</span>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={singleMode}
+                    aria-label="視為單筆消費彙總"
+                    onClick={() => setSingleMode((v) => !v)}
+                    className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${
+                      singleMode ? "bg-[#5b8270]" : "bg-slate-300"
+                    }`}
+                  >
+                    <span
+                      className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
+                        singleMode ? "translate-x-5" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5 leading-snug">
-                  {singleMode
-                    ? "開啟：所有照片與品項合併為單筆消費"
-                    : "預設關閉：逐項拆成多筆消費（照片僅附於其中一項）"}
-                </p>
+
+                {!aiConfigured && (
+                  <div className="p-3 rounded-[16px] bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900 flex items-center justify-between gap-2">
+                    <span className="font-semibold">尚未設定 API 金鑰</span>
+                    {onOpenAiSettings && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClose();
+                          onOpenAiSettings();
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[12px] bg-amber-600 text-white font-bold text-[11px] shrink-0"
+                      >
+                        <Settings2 size={13} strokeWidth={2} />
+                        <span>前往設定</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {autoError && (
+                  <div className="p-2.5 rounded-[14px] bg-rose-50/90 border border-rose-200 text-xs text-rose-700">
+                    {autoError}
+                  </div>
+                )}
+
+                <input
+                  ref={autoAlbumRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  className="hidden"
+                  onChange={handleAutoFiles}
+                />
+                <input
+                  ref={autoCameraRef}
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  multiple
+                  className="hidden"
+                  onChange={handleAutoFiles}
+                />
+
+                <div className="grid grid-cols-2 gap-3 pt-1">
+                  <button
+                    type="button"
+                    disabled={isPreparingAuto}
+                    onClick={() => autoAlbumRef.current?.click()}
+                    className="lg-btn min-h-[120px] px-4 py-6 flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-white/85 border border-white text-slate-800 shadow-sm active:scale-[0.98]"
+                  >
+                    {isPreparingAuto ? (
+                      <Loader2 size={26} className="animate-spin text-[#5b8270]" />
+                    ) : (
+                      <ImageIcon size={28} strokeWidth={2} className="text-[#5b8270]" />
+                    )}
+                    <span className="text-sm font-bold">從相簿選擇</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={isPreparingAuto}
+                    onClick={() => autoCameraRef.current?.click()}
+                    className="lg-btn min-h-[120px] px-4 py-6 flex flex-col items-center justify-center gap-2.5 rounded-[20px] bg-[#5b8270] text-white shadow-sm active:scale-[0.98]"
+                  >
+                    {isPreparingAuto ? (
+                      <Loader2 size={26} className="animate-spin text-white" />
+                    ) : (
+                      <Camera size={28} strokeWidth={2} />
+                    )}
+                    <span className="text-sm font-bold">開啟相機</span>
+                  </button>
+                </div>
+
+                {autoImages.length > 0 && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
+                      <span>已選取照片 ({autoImages.length})</span>
+                    </div>
+                    <div className="flex gap-2 overflow-x-auto pb-1">
+                      {autoImages.map((img, idx) => (
+                        <div
+                          key={img.id}
+                          className="relative shrink-0 w-[72px] h-[72px] rounded-[14px] overflow-hidden border border-white shadow-sm"
+                        >
+                          <img
+                            src={img.dataUrl || img.driveUrl}
+                            alt=""
+                            onClick={() => {
+                              setLightboxImages(autoImages);
+                              setLightboxIdx(idx);
+                            }}
+                            className="w-full h-full object-cover cursor-zoom-in"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setPendingDeleteImg({ id: img.id, scope: "auto" })}
+                            aria-label="刪除照片"
+                            className="absolute top-1 right-1 bg-slate-900/70 text-white rounded-full p-1"
+                          >
+                            <Trash2 size={11} strokeWidth={2} />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
+
               <button
                 type="button"
-                role="switch"
-                aria-checked={singleMode}
-                aria-label="視為單筆消費彙總"
-                onClick={() => setSingleMode((v) => !v)}
-                className={`relative shrink-0 w-11 h-6 rounded-full transition-colors ${
-                  singleMode ? "bg-[#5b8270]" : "bg-slate-300"
+                disabled={autoImages.length === 0 || isPreparingAuto}
+                onClick={handleSubmitAuto}
+                className={`lg-btn w-full font-bold text-sm shadow-sm ${
+                  autoImages.length > 0 && !isPreparingAuto
+                    ? "bg-[#5b8270] text-white"
+                    : "bg-slate-200/80 text-slate-400 cursor-not-allowed"
                 }`}
               >
-                <span
-                  className={`absolute top-0.5 left-0.5 w-5 h-5 rounded-full bg-white shadow transition-transform ${
-                    singleMode ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
+                儲存紀錄
               </button>
             </div>
-
-            {!aiConfigured && (
-              <div className="p-3 rounded-[14px] bg-amber-50/90 border border-amber-200/80 text-xs text-amber-900 space-y-2">
-                <p className="font-semibold">尚未設定 AI 金鑰</p>
-                <p className="text-[11px] text-amber-800/90">
-                  請先於設定中心輸入 Gemini API 或 OpenRouter API 金鑰，即可啟用拍照自動辨識記帳。
-                </p>
-                {onOpenAiSettings && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onClose();
-                      onOpenAiSettings();
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold text-[11px]"
-                  >
-                    <Settings2 size={13} />
-                    <span>前往 AI 設定</span>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {autoError && (
-              <div className="p-2.5 rounded-[12px] bg-rose-50/90 border border-rose-200 text-xs text-rose-700">
-                {autoError}
-              </div>
-            )}
-
-            {/* 多圖上傳隱藏 input */}
-            <input
-              ref={autoAlbumRef}
-              type="file"
-              accept="image/*"
-              multiple
-              className="hidden"
-              onChange={handleAutoFiles}
-            />
-            <input
-              ref={autoCameraRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              multiple
-              className="hidden"
-              onChange={handleAutoFiles}
-            />
-
-            {/* 兩顆主動作按鈕 */}
-            <div className="grid grid-cols-2 gap-2.5 pt-1">
-              <button
-                type="button"
-                disabled={isPreparingAuto}
-                onClick={() => autoAlbumRef.current?.click()}
-                className="lg-btn min-h-[108px] flex-col gap-2 bg-white/85 border border-white text-slate-800 shadow-sm active:scale-[0.98]"
-              >
-                {isPreparingAuto ? (
-                  <Loader2 size={24} className="animate-spin text-[#5b8270]" />
-                ) : (
-                  <ImageIcon size={26} strokeWidth={1.9} className="text-[#5b8270]" />
-                )}
-                <span className="text-sm font-bold">從相簿選擇</span>
-                <span className="text-[10px] text-slate-400 font-medium">支援多張照片</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={isPreparingAuto}
-                onClick={() => autoCameraRef.current?.click()}
-                className="lg-btn min-h-[108px] flex-col gap-2 bg-[#5b8270] text-white shadow-sm active:scale-[0.98]"
-              >
-                {isPreparingAuto ? (
-                  <Loader2 size={24} className="animate-spin text-white" />
-                ) : (
-                  <Camera size={26} strokeWidth={1.9} />
-                )}
-                <span className="text-sm font-bold">開啟相機</span>
-                <span className="text-[10px] text-white/80 font-medium">即拍即析・背景入帳</span>
-              </button>
-            </div>
-
-            <p className="text-[11px] text-center text-slate-500 leading-relaxed pt-1">
-              上傳完成後視窗會自動關閉並於背景分析，完成後以通知回報摘要。
-            </p>
-          </div>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-3">
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">消費品項</label>
-              <input
-                type="text"
-                required
-                placeholder="一蘭拉麵"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-1.5">
-              {CATEGORY_LIST.map((cat) => {
-                const meta = CATEGORY_COLORS[cat];
-                const active = category === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setCategory(cat)}
-                    style={{
-                      backgroundColor: active ? meta.color : meta.bg,
-                      color: active ? "#ffffff" : meta.color,
-                      borderColor: active ? meta.color : "rgba(255,255,255,0.85)",
-                    }}
-                    className="min-h-[42px] rounded-xl text-xs font-bold border transition active:scale-95"
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="grid grid-cols-5 gap-2 items-end">
-              <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">幣別</label>
-                <select
-                  value={currency}
-                  onChange={(e) => setCurrency(e.target.value)}
-                  className="w-full min-h-[46px] px-2 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-                >
-                  {Object.values(SUPPORTED_CURRENCIES).map((c) => (
-                    <option key={c.code} value={c.code}>{c.code}</option>
-                  ))}
-                </select>
-              </div>
-              <div className="col-span-2">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">金額</label>
-                <input
-                  type="number"
-                  step="any"
-                  required
-                  inputMode="decimal"
-                  value={amountStr}
-                  onChange={(e) => setAmountStr(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowCalc((v) => !v)}
-                aria-label="計算機"
-                className="lg-btn bg-white/75 border border-white/90 !min-h-[46px] flex items-center justify-center text-slate-700"
-              >
-                <Calculator size={18} strokeWidth={2} />
-              </button>
-            </div>
-
-            <div className={`lg-accordion ${showCalc ? "is-open" : ""}`}>
-              <div className="lg-accordion-inner">
-                <MiniCalculator onApply={(val) => setAmountStr(String(val))} />
-              </div>
-            </div>
-
-            <div className="text-right text-xs font-bold text-[#5b8270] tabular-nums">
-              約 {formatTwd(amountTwd)}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">日期</label>
-                <input
-                  type="date"
-                  value={date}
-                  onChange={(e) => setDate(e.target.value)}
-                  className="w-full min-h-[46px] px-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">付款方式</label>
-                <select
-                  value={paymentMethod}
-                  onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                  className="w-full min-h-[46px] px-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-                >
-                  {PAYMENT_METHODS.map((m) => (
-                    <option key={m} value={m}>{m}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">商家 (選填)</label>
-              <input
-                type="text"
-                placeholder="新宿中央東口店"
-                value={merchant}
-                onChange={(e) => setMerchant(e.target.value)}
-                className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-              />
-            </div>
-
-            <div className="flex items-end gap-2">
-              <div className="flex-1">
-                <label className="block text-xs font-semibold text-slate-600 mb-1">位置座標 (選填)</label>
-                <input
-                  type="text"
-                  placeholder="35.6912, 139.7023"
-                  value={coordinates}
-                  onChange={(e) => setCoordinates(e.target.value)}
-                  className="w-full min-h-[46px] px-3 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={handleLocate}
-                disabled={isLocating}
-                className="lg-btn bg-white/75 border border-white/90 !min-h-[46px] px-3 flex items-center justify-center text-slate-700"
-              >
-                <Locate size={18} strokeWidth={2} />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-slate-600 mb-1">備註 (選填)</label>
-              <textarea
-                rows={2}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                className="w-full p-2.5 rounded-[13px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
-              />
-            </div>
-
-            <div>
-              <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFiles} />
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="lg-btn w-full bg-white/70 border border-white/90 text-xs font-bold text-slate-700 flex items-center justify-center gap-2"
-              >
-                <ImageIcon size={16} strokeWidth={2} />
-                <span>加入照片</span>
-              </button>
-              {images.length > 0 && (
-                <div className="flex gap-2 overflow-x-auto pt-2">
-                  {images.map((img, idx) => (
-                    <div key={img.id} className="relative shrink-0 w-16 h-16 rounded-xl overflow-hidden border border-white">
-                      <img
-                        src={img.dataUrl || img.driveUrl}
-                        alt=""
-                        onClick={() => setLightboxIdx(idx)}
-                        className="w-full h-full object-cover cursor-zoom-in"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => toggleImageType(img.id)}
-                        className="absolute bottom-0 inset-x-0 bg-slate-900/65 text-white text-[10px] py-0.5 text-center"
-                      >
-                        {img.typeHint === "receipt" ? "收據" : "實品"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDeleteImgId(img.id)}
-                        aria-label="刪除照片"
-                        className="absolute top-0.5 right-0.5 bg-slate-900/65 text-white rounded-full p-0.5"
-                      >
-                        <Trash2 size={10} strokeWidth={2} />
-                      </button>
-                    </div>
-                  ))}
+          ) : (
+            <form onSubmit={handleSubmitManual} className="space-y-3">
+              {tripOptions.length > 0 && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">歸戶旅程</label>
+                  <GlassSelect
+                    title="歸戶旅程"
+                    value={selectedTripId}
+                    options={tripOptions}
+                    onChange={setSelectedTripId}
+                  />
                 </div>
               )}
-            </div>
 
-            <button
-              type="submit"
-              className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm shadow-sm"
-            >
-              儲存紀錄
-            </button>
-          </form>
-        )}
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">消費品項</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="一蘭拉麵"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {CATEGORY_LIST.map((cat) => {
+                  const meta = CATEGORY_COLORS[cat];
+                  const active = category === cat;
+                  return (
+                    <button
+                      key={cat}
+                      type="button"
+                      onClick={() => setCategory(cat)}
+                      style={{
+                        backgroundColor: active ? meta.color : meta.bg,
+                        color: active ? "#ffffff" : meta.color,
+                        borderColor: active ? meta.color : "rgba(255,255,255,0.85)",
+                      }}
+                      className="min-h-[42px] rounded-[14px] text-xs font-bold border transition active:scale-95"
+                    >
+                      {cat}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-5 gap-2 items-end">
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">幣別</label>
+                  <GlassSelect
+                    title="選擇幣別"
+                    value={currency}
+                    options={currencyOptions}
+                    onChange={handleCurrencyChange}
+                  />
+                </div>
+                <div className="col-span-2">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">金額</label>
+                  <input
+                    type="number"
+                    step="any"
+                    required
+                    inputMode="decimal"
+                    value={amountStr}
+                    onChange={(e) => setAmountStr(e.target.value)}
+                    className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCalc((v) => !v)}
+                  aria-label="計算機"
+                  className="lg-btn bg-white/75 border border-white/90 !min-h-[46px] flex items-center justify-center text-slate-700"
+                >
+                  <Calculator size={18} strokeWidth={2} />
+                </button>
+              </div>
+
+              <div className={`lg-accordion ${showCalc ? "is-open" : ""}`}>
+                <div className="lg-accordion-inner">
+                  <MiniCalculator onApply={(val) => setAmountStr(String(val))} />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-xs tabular-nums">
+                <span className="text-slate-500">
+                  {currency !== "TWD" ? `1 ${currency} = ${lockedRate.toFixed(4)} TWD` : ""}
+                </span>
+                <span className="font-bold text-[#5b8270]">約 {formatTwd(amountTwd)}</span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">日期</label>
+                  <GlassDatePicker title="消費日期" value={date} onChange={setDate} />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">付款方式</label>
+                  <GlassSelect
+                    title="付款方式"
+                    value={paymentMethod}
+                    options={paymentOptions}
+                    onChange={(v) => setPaymentMethod(v as PaymentMethod)}
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">商家</label>
+                <input
+                  type="text"
+                  placeholder="新宿中央東口店"
+                  value={merchant}
+                  onChange={(e) => setMerchant(e.target.value)}
+                  className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
+                />
+              </div>
+
+              <div className="flex items-end gap-2">
+                <div className="flex-1">
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">位置座標</label>
+                  <input
+                    type="text"
+                    placeholder="35.6912, 139.7023"
+                    value={coordinates}
+                    onChange={(e) => setCoordinates(e.target.value)}
+                    className="w-full min-h-[46px] px-3 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800 tabular-nums"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleLocate}
+                  disabled={isLocating}
+                  className="lg-btn bg-white/75 border border-white/90 !min-h-[46px] px-3 flex items-center justify-center text-slate-700"
+                >
+                  <Locate size={18} strokeWidth={2} />
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-slate-600 mb-1">備註</label>
+                <textarea
+                  rows={2}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full p-2.5 rounded-[16px] border border-slate-400/25 bg-white/75 text-sm text-slate-800"
+                />
+              </div>
+
+              <div>
+                <input ref={fileRef} type="file" accept="image/*" multiple className="hidden" onChange={handleFiles} />
+                <button
+                  type="button"
+                  onClick={() => fileRef.current?.click()}
+                  className="lg-btn w-full bg-white/70 border border-white/90 text-xs font-bold text-slate-700 flex items-center justify-center gap-2"
+                >
+                  <ImageIcon size={16} strokeWidth={2} />
+                  <span>加入照片</span>
+                </button>
+                {images.length > 0 && (
+                  <div className="flex gap-2 overflow-x-auto pt-2">
+                    {images.map((img, idx) => (
+                      <div key={img.id} className="relative shrink-0 w-16 h-16 rounded-[12px] overflow-hidden border border-white">
+                        <img
+                          src={img.dataUrl || img.driveUrl}
+                          alt=""
+                          onClick={() => {
+                            setLightboxImages(images);
+                            setLightboxIdx(idx);
+                          }}
+                          className="w-full h-full object-cover cursor-zoom-in"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => toggleImageType(img.id)}
+                          className="absolute bottom-0 inset-x-0 bg-slate-900/65 text-white text-[10px] py-0.5 text-center"
+                        >
+                          {img.typeHint === "receipt" ? "收據" : "實品"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPendingDeleteImg({ id: img.id, scope: "manual" })}
+                          aria-label="刪除照片"
+                          className="absolute top-0.5 right-0.5 bg-slate-900/65 text-white rounded-full p-0.5"
+                        >
+                          <Trash2 size={10} strokeWidth={2} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="lg-btn w-full bg-[#5b8270] text-white font-bold text-sm shadow-sm"
+              >
+                儲存紀錄
+              </button>
+            </form>
+          )}
+        </div>
       </GlassModal>
 
       <ImageLightboxModal
-        images={images}
+        images={lightboxImages}
         initialIndex={lightboxIdx}
         onClose={() => setLightboxIdx(null)}
       />
 
       <ConfirmDeleteModal
-        isOpen={pendingDeleteImgId !== null}
+        isOpen={pendingDeleteImg !== null}
         targetName="這張照片"
-        onCancel={() => setPendingDeleteImgId(null)}
+        onCancel={() => setPendingDeleteImg(null)}
         onConfirm={() => {
-          setImages((p) => p.filter((x) => x.id !== pendingDeleteImgId));
-          setPendingDeleteImgId(null);
+          if (pendingDeleteImg?.scope === "auto") {
+            setAutoImages((p) => p.filter((x) => x.id !== pendingDeleteImg.id));
+          } else if (pendingDeleteImg?.scope === "manual") {
+            setImages((p) => p.filter((x) => x.id !== pendingDeleteImg.id));
+          }
+          setPendingDeleteImg(null);
         }}
       />
     </>
