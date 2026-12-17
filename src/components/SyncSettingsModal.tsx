@@ -125,6 +125,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
 
     setIsTesting(true);
     setTestResults([]);
+    await new Promise((r) => setTimeout(r, 60));
     const results = await testAiConnections(normalized);
     setTestResults(results);
     setIsTesting(false);
@@ -367,7 +368,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                   ) : (
                     <Wifi size={15} strokeWidth={2} />
                   )}
-                  <span>{isTesting ? "測試中..." : "連線測試"}</span>
+                  <span>{isTesting ? "連線中..." : "連線測試"}</span>
                 </button>
                 <button
                   type="button"

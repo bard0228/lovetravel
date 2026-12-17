@@ -164,6 +164,22 @@ export default function App() {
   useEffect(() => {
     let mounted = true;
     (async () => {
+      if (isQuickAddMode) {
+        const [localTrips, localRates] = await Promise.all([
+          getLocalDbItem<Trip[]>(KEY_TRIPS, []),
+          getLocalDbItem<Record<string, number>>(KEY_RATES),
+        ]);
+        if (!mounted) return;
+        const tList = localTrips && localTrips.length > 0 ? localTrips : [];
+        setTrips(tList);
+        if (localRates) setRates(localRates);
+        const ongoing = getPrimaryOngoingTrip(tList);
+        if (ongoing) setCurrentTripId(ongoing.id);
+        else if (tList.length > 0) setCurrentTripId(tList[0].id);
+        setReady(true);
+        return;
+      }
+
       await requestPersistentStorage();
       const [localTrips, localExpenses, localRates, localDrafts, seed] = await Promise.all([
         getLocalDbItem<Trip[]>(KEY_TRIPS, []),
@@ -904,7 +920,7 @@ export default function App() {
                   aria-label="篩選"
                   className="lg-btn bg-white/60 border border-white/80 !min-w-[44px] !min-h-[44px] w-11 h-11 flex items-center justify-center text-slate-700"
                 >
-                  <SlidersHorizontal size={18} strokeWidth={2} />
+                  <Search size={18} strokeWidth={2} />
                 </button>
                 <button
                   type="button"

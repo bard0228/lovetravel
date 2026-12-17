@@ -55,6 +55,9 @@ public abstract class BaseWebActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setGeolocationEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        if (isTransparentMode()) {
+            settings.setCacheMode(WebSettings.LOAD_CACHE_ELSE_NETWORK);
+        }
 
         webView.addJavascriptInterface(new WebAppBridge(this), "LoveTravelAndroid");
         webView.setWebViewClient(new WebViewClient() {

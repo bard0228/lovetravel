@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-12-17 16:28:55 (Asia/Taipei)",
+  "generated_at": "2026-12-17 23:15:38 (Asia/Taipei)",
   "root": "lovetravel",
   "stats": {
     "files": 43,
@@ -20,28 +20,22 @@
       "lines": 67
     },
     {
+      "file": "src/components/GlassModal.tsx",
+      "in_degree": 6,
+      "out_degree": 0,
+      "lines": 53
+    },
+    {
       "file": "src/utils/tripDates.ts",
       "in_degree": 5,
       "out_degree": 2,
       "lines": 111
     },
     {
-      "file": "src/components/GlassModal.tsx",
-      "in_degree": 5,
-      "out_degree": 0,
-      "lines": 53
-    },
-    {
       "file": "src/utils/taiwanTime.ts",
       "in_degree": 5,
       "out_degree": 0,
       "lines": 26
-    },
-    {
-      "file": "src/components/CategoryIcon.tsx",
-      "in_degree": 4,
-      "out_degree": 1,
-      "lines": 35
     },
     {
       "file": "src/utils/geolocation.ts",
@@ -60,6 +54,12 @@
       "in_degree": 3,
       "out_degree": 1,
       "lines": 42
+    },
+    {
+      "file": "src/components/CategoryIcon.tsx",
+      "in_degree": 3,
+      "out_degree": 1,
+      "lines": 35
     },
     {
       "file": "src/components/ImageLightboxModal.tsx",
@@ -133,7 +133,7 @@
       "imports": []
     },
     "android/app/src/main/java/com/bard0228/lovetravel/BaseWebActivity.java": {
-      "lines": 195,
+      "lines": 198,
       "group": "android",
       "symbols": [
         "BaseWebActivity"
@@ -195,7 +195,7 @@
       "imports": []
     },
     "src/App.tsx": {
-      "lines": 1289,
+      "lines": 1305,
       "group": "src",
       "symbols": [
         "App",
@@ -322,7 +322,7 @@
       "imports": []
     },
     "src/components/GlassSelect.tsx": {
-      "lines": 93,
+      "lines": 85,
       "group": "src",
       "symbols": [],
       "imports": []
@@ -357,7 +357,7 @@
       ]
     },
     "src/components/SyncSettingsModal.tsx": {
-      "lines": 466,
+      "lines": 467,
       "group": "src",
       "symbols": [
         "handleExportJson",
@@ -391,14 +391,20 @@
       ]
     },
     "src/components/TripMapView.tsx": {
-      "lines": 153,
+      "lines": 471,
       "group": "src",
       "symbols": [
-        "catColor",
-        "escapeMapHtml"
+        "angleDeg",
+        "createFootprintSvg",
+        "escapeMapHtml",
+        "handleRowPointerDown",
+        "handleRowPointerEnd",
+        "handleRowPointerMove",
+        "loadCustomOrderMap",
+        "saveCustomOrderMap"
       ],
       "imports": [
-        "src/components/CategoryIcon.tsx",
+        "src/components/GlassModal.tsx",
         "src/types.ts",
         "src/utils/currencies.ts",
         "src/utils/geolocation.ts",
@@ -907,7 +913,7 @@
     },
     {
       "from": "src/components/TripMapView.tsx",
-      "to": "src/components/CategoryIcon.tsx",
+      "to": "src/components/GlassModal.tsx",
       "type": "EXTRACTED"
     },
     {
