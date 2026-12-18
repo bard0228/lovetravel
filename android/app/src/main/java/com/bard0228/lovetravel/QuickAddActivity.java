@@ -1,5 +1,6 @@
 package com.bard0228.lovetravel;
 
+import android.content.Intent;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.WindowManager;
@@ -7,7 +8,7 @@ import android.view.WindowManager;
 public class QuickAddActivity extends BaseWebActivity {
     @Override
     protected String getTargetUrl() {
-        return BASE_PWA_URL + "?mode=quickadd";
+        return BASE_PWA_URL + "?mode=quickadd&t=" + System.currentTimeMillis();
     }
 
     @Override
@@ -24,5 +25,14 @@ public class QuickAddActivity extends BaseWebActivity {
             getWindow().setAttributes(lp);
         }
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (webView != null) {
+            webView.loadUrl(getTargetUrl());
+        }
     }
 }

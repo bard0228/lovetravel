@@ -249,6 +249,30 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
   // 長按啟動拖曳排序（支援手指跟隨＋互相推擠動畫）
   const activeGroup = dayGroups.find((g) => g.date === activeOrderDate) || dayGroups[0];
 
+  const cleanupWindowListenersRef = useRef<(() => void) | null>(null);
+
+  const handleRowPointerEnd = () => {
+    if (cleanupWindowListenersRef.current) {
+      cleanupWindowListenersRef.current();
+      cleanupWindowListenersRef.current = null;
+    }
+    if (dragMetaRef.current?.timer) {
+      window.clearTimeout(dragMetaRef.current.timer);
+    }
+    dragMetaRef.current = null;
+    setDraggingId(null);
+    setDragOffsetY(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (cleanupWindowListenersRef.current) {
+        cleanupWindowListenersRef.current();
+        cleanupWindowListenersRef.current = null;
+      }
+    };
+  }, []);
+
   const handleRowPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     idx: number,
@@ -256,25 +280,20 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
     ids: string[]
   ) => {
     e.stopPropagation();
+    handleRowPointerEnd();
+
     const startY = e.clientY;
     const rowEl = e.currentTarget.closest("[data-order-row]") as HTMLElement | null;
     const itemHeight = (rowEl ? rowEl.getBoundingClientRect().height : 48) + 8;
     const targetId = ids[idx];
-    const handleEl = e.currentTarget;
     const pointerId = e.pointerId;
-
-    try {
-      handleEl.setPointerCapture(pointerId);
-    } catch {
-      // 忽略 capture 失敗
-    }
 
     const timer = window.setTimeout(() => {
       if (!dragMetaRef.current) return;
       dragMetaRef.current.active = true;
       setDraggingId(targetId);
       setDragOffsetY(0);
-    }, 200);
+    }, 180);
 
     dragMetaRef.current = {
       timer,
@@ -285,51 +304,60 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
       dateKey,
       ids: [...ids],
     };
-  };
 
-  const handleRowPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const meta = dragMetaRef.current;
-    if (!meta) return;
+    const onWinMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      const meta = dragMetaRef.current;
+      if (!meta) return;
 
-    if (!meta.active) {
-      if (Math.abs(e.clientY - meta.startY) > 12 && meta.timer) {
-        window.clearTimeout(meta.timer);
-        meta.timer = null;
+      if (!meta.active) {
+        if (Math.abs(ev.clientY - meta.startY) > 12 && meta.timer) {
+          window.clearTimeout(meta.timer);
+          meta.timer = null;
+        }
+        return;
       }
-      return;
-    }
 
-    e.preventDefault();
-    const dy = e.clientY - meta.startY;
-    setDragOffsetY(dy);
+      ev.preventDefault();
+      const dy = ev.clientY - meta.startY;
+      setDragOffsetY(dy);
 
-    const shift = Math.round(dy / meta.itemHeight);
-    const nextIdx = Math.max(0, Math.min(meta.ids.length - 1, meta.currentIdx + shift));
-    if (nextIdx !== meta.currentIdx) {
-      const updatedIds = [...meta.ids];
-      const [moved] = updatedIds.splice(meta.currentIdx, 1);
-      updatedIds.splice(nextIdx, 0, moved);
+      const shift = Math.round(dy / meta.itemHeight);
+      const nextIdx = Math.max(0, Math.min(meta.ids.length - 1, meta.currentIdx + shift));
+      if (nextIdx !== meta.currentIdx) {
+        const updatedIds = [...meta.ids];
+        const [moved] = updatedIds.splice(meta.currentIdx, 1);
+        updatedIds.splice(nextIdx, 0, moved);
 
-      meta.ids = updatedIds;
-      meta.startY += (nextIdx - meta.currentIdx) * meta.itemHeight;
-      meta.currentIdx = nextIdx;
-      setDragOffsetY(e.clientY - meta.startY);
+        meta.ids = updatedIds;
+        meta.startY += (nextIdx - meta.currentIdx) * meta.itemHeight;
+        meta.currentIdx = nextIdx;
+        setDragOffsetY(ev.clientY - meta.startY);
 
-      setOrderMap((prev) => {
-        const nextOrderMap = { ...prev, [meta.dateKey]: updatedIds };
-        saveCustomOrderMap(nextOrderMap);
-        return nextOrderMap;
-      });
-    }
-  };
+        setOrderMap((prev) => {
+          const nextOrderMap = { ...prev, [meta.dateKey]: updatedIds };
+          saveCustomOrderMap(nextOrderMap);
+          return nextOrderMap;
+        });
+      }
+    };
 
-  const handleRowPointerEnd = () => {
-    if (dragMetaRef.current?.timer) {
-      window.clearTimeout(dragMetaRef.current.timer);
-    }
-    dragMetaRef.current = null;
-    setDraggingId(null);
-    setDragOffsetY(0);
+    const onWinEnd = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      handleRowPointerEnd();
+    };
+
+    window.addEventListener("pointermove", onWinMove, { passive: false });
+    window.addEventListener("pointerup", onWinEnd);
+    window.addEventListener("pointercancel", onWinEnd);
+    window.addEventListener("blur", handleRowPointerEnd);
+
+    cleanupWindowListenersRef.current = () => {
+      window.removeEventListener("pointermove", onWinMove);
+      window.removeEventListener("pointerup", onWinEnd);
+      window.removeEventListener("pointercancel", onWinEnd);
+      window.removeEventListener("blur", handleRowPointerEnd);
+    };
   };
 
   return (
@@ -454,9 +482,6 @@ export const TripMapView: React.FC<TripMapViewProps> = ({
                     {/* 2 條橫線拖曳把手（touch-action: none 確保長按移動不觸發捲動取消） */}
                     <div
                       onPointerDown={(e) => handleRowPointerDown(e, idx, activeGroup.date, ids)}
-                      onPointerMove={handleRowPointerMove}
-                      onPointerUp={handleRowPointerEnd}
-                      onPointerCancel={handleRowPointerEnd}
                       style={{ touchAction: "none" }}
                       className="flex flex-col gap-1 -ml-1 px-2 py-2 shrink-0 text-slate-400 cursor-grab active:cursor-grabbing"
                     >
