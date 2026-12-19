@@ -12,14 +12,20 @@ import {
   Wifi,
   XCircle,
 } from "lucide-react";
-import { AiEngineConfig, AiThinkingMode, ExpenseItem, Trip } from "../types";
+import { AiEngineConfig, ExpenseItem, Trip } from "../types";
 import {
+  clampThinkingTierForModel,
   ConnectionTestResult,
   DEFAULT_GEMINI_MODEL,
   hasAnyAiKey,
   loadAiConfig,
+  mapLegacyThinkingModeToTier,
+  mapThinkingTierToLegacyMode,
+  normalizeThinkingTier,
   saveAiConfig,
   testAiConnections,
+  THINKING_TIERS,
+  ThinkingTierClampResult,
 } from "../services/aiService";
 import { GlassModal } from "./GlassModal";
 
@@ -37,12 +43,6 @@ interface SyncSettingsModalProps {
   onAiConfigSaved?: (config: AiEngineConfig) => void;
   onClose: () => void;
 }
-
-const THINKING_MODES: Array<{ value: AiThinkingMode; label: string }> = [
-  { value: "fast", label: "Fast" },
-  { value: "balance", label: "Balance" },
-  { value: "hard", label: "Hard" },
-];
 
 export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   isOpen,
@@ -66,6 +66,18 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   const [syncResult, setSyncResult] = useState<{ ok: boolean; message: string } | null>(null);
 
   const [aiConfig, setAiConfig] = useState<AiEngineConfig>(() => loadAiConfig());
+  const [thinkingInput, setThinkingInput] = useState<string>(() => {
+    const cfg = loadAiConfig();
+    return cfg.geminiThinkingLevel || mapLegacyThinkingModeToTier(cfg.geminiThinkingMode);
+  });
+  const [tierNotice, setTierNotice] = useState<ThinkingTierClampResult | null>(() => {
+    const cfg = loadAiConfig();
+    const desired =
+      cfg.geminiDesiredThinkingTier ||
+      cfg.geminiThinkingLevel ||
+      mapLegacyThinkingModeToTier(cfg.geminiThinkingMode);
+    return clampThinkingTierForModel(cfg.geminiModel, desired);
+  });
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [showOpenRouterKey, setShowOpenRouterKey] = useState(false);
   const [isTesting, setIsTesting] = useState(false);
@@ -79,19 +91,81 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
       setActiveTab(initialTab);
       setUrlInput(gasUrl);
       setTokenInput(gasToken);
-      setAiConfig(loadAiConfig());
+      const loaded = loadAiConfig();
+      const desired =
+        loaded.geminiDesiredThinkingTier ||
+        loaded.geminiThinkingLevel ||
+        mapLegacyThinkingModeToTier(loaded.geminiThinkingMode);
+      const clamped = clampThinkingTierForModel(loaded.geminiModel, desired);
+      setAiConfig(loaded);
+      setThinkingInput(loaded.geminiThinkingLevel || clamped.effectiveTier);
+      setTierNotice(clamped);
       setTestResults([]);
       setSaveNotice("");
     }
   }, [isOpen, initialTab, gasUrl, gasToken]);
 
-  const handleSaveAi = () => {
-    const normalized: AiEngineConfig = {
+  const applyClamp = (nextModel: string, nextDesiredTier?: string): AiEngineConfig => {
+    const model = nextModel.trim() || DEFAULT_GEMINI_MODEL;
+    const desired = normalizeThinkingTier(
+      nextDesiredTier ??
+        aiConfig.geminiDesiredThinkingTier ??
+        aiConfig.geminiThinkingLevel ??
+        mapLegacyThinkingModeToTier(aiConfig.geminiThinkingMode)
+    );
+    const clamped = clampThinkingTierForModel(model, desired);
+    setTierNotice(clamped);
+    setThinkingInput(clamped.effectiveTier);
+    const updated: AiEngineConfig = {
+      ...aiConfig,
+      geminiModel: model,
+      geminiDesiredThinkingTier: clamped.desiredTier,
+      geminiThinkingLevel: clamped.effectiveTier,
+      geminiThinkingMode: mapThinkingTierToLegacyMode(clamped.effectiveTier),
+    };
+    setAiConfig(updated);
+    return updated;
+  };
+
+  const handleRestoreDesiredTier = () => {
+    const desired = normalizeThinkingTier(
+      aiConfig.geminiDesiredThinkingTier ||
+        tierNotice?.desiredTier ||
+        mapLegacyThinkingModeToTier(aiConfig.geminiThinkingMode)
+    );
+    setThinkingInput(desired);
+    setAiConfig((prev) => ({
+      ...prev,
+      geminiThinkingLevel: desired,
+      geminiThinkingMode: mapThinkingTierToLegacyMode(desired),
+    }));
+    setTierNotice(null);
+  };
+
+  const buildNormalizedConfig = (): AiEngineConfig => {
+    const model = aiConfig.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+    const desired = normalizeThinkingTier(
+      aiConfig.geminiDesiredThinkingTier ??
+        thinkingInput ??
+        aiConfig.geminiThinkingLevel ??
+        mapLegacyThinkingModeToTier(aiConfig.geminiThinkingMode)
+    );
+    const clamped = clampThinkingTierForModel(model, desired);
+    setTierNotice(clamped);
+    setThinkingInput(clamped.effectiveTier);
+    return {
       ...aiConfig,
       geminiApiKey: aiConfig.geminiApiKey.trim(),
-      geminiModel: aiConfig.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+      geminiModel: model,
+      geminiDesiredThinkingTier: clamped.desiredTier,
+      geminiThinkingLevel: clamped.effectiveTier,
+      geminiThinkingMode: mapThinkingTierToLegacyMode(clamped.effectiveTier),
       openRouterApiKey: aiConfig.openRouterApiKey.trim(),
     };
+  };
+
+  const handleSaveAi = () => {
+    const normalized = buildNormalizedConfig();
     saveAiConfig(normalized);
     setAiConfig(normalized);
     onAiConfigSaved?.(normalized);
@@ -100,12 +174,7 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
   };
 
   const handleTestConnection = async () => {
-    const normalized: AiEngineConfig = {
-      ...aiConfig,
-      geminiApiKey: aiConfig.geminiApiKey.trim(),
-      geminiModel: aiConfig.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
-      openRouterApiKey: aiConfig.openRouterApiKey.trim(),
-    };
+    const normalized = buildNormalizedConfig();
     saveAiConfig(normalized);
     setAiConfig(normalized);
     onAiConfigSaved?.(normalized);
@@ -249,38 +318,100 @@ export const SyncSettingsModal: React.FC<SyncSettingsModalProps> = ({
                         </label>
                         <input
                           type="text"
+                          data-testid="gemini-model-input"
                           placeholder={DEFAULT_GEMINI_MODEL}
                           value={aiConfig.geminiModel}
                           onChange={(e) => setAiConfig((prev) => ({ ...prev, geminiModel: e.target.value }))}
+                          onBlur={(e) => applyClamp(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              applyClamp(e.currentTarget.value);
+                            }
+                          }}
                           className="w-full min-h-[42px] px-3 rounded-[14px] border border-slate-400/25 bg-white/85 text-xs text-slate-800 font-mono"
                         />
+                        {tierNotice?.reason === "unknown" && (
+                          <p
+                            data-testid="unknown-model-notice"
+                            className="mt-1 text-xs text-amber-700 leading-snug"
+                          >
+                            {tierNotice.message}
+                          </p>
+                        )}
                       </div>
 
                       <div>
-                        <label className="block text-xs font-semibold text-slate-600 mb-1.5">
-                          思考模式檔位
-                        </label>
-                        <div className="grid grid-cols-3 gap-1.5">
-                          {THINKING_MODES.map((m) => {
-                            const active = aiConfig.geminiThinkingMode === m.value;
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <label className="block text-xs font-semibold text-slate-600">
+                            思考程度（thinkingLevel）
+                          </label>
+                          {aiConfig.geminiDesiredThinkingTier &&
+                            aiConfig.geminiDesiredThinkingTier !== thinkingInput && (
+                              <span className="text-xs text-slate-500 font-mono">
+                                期望：{aiConfig.geminiDesiredThinkingTier}
+                              </span>
+                            )}
+                        </div>
+                        <input
+                          type="text"
+                          data-testid="gemini-thinking-input"
+                          list="lovetravel-thinking-tiers"
+                          placeholder="minimal / low / medium / high / xhigh"
+                          value={thinkingInput}
+                          onChange={(e) => setThinkingInput(e.target.value)}
+                          onBlur={(e) => applyClamp(aiConfig.geminiModel, e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              applyClamp(aiConfig.geminiModel, e.currentTarget.value);
+                            }
+                          }}
+                          className="w-full min-h-[40px] px-3 mb-2 rounded-[12px] border border-slate-400/25 bg-white/85 text-xs text-slate-800 font-mono"
+                        />
+                        <datalist id="lovetravel-thinking-tiers">
+                          {THINKING_TIERS.map((tier) => (
+                            <option key={tier} value={tier} />
+                          ))}
+                        </datalist>
+                        <div className="grid grid-cols-5 gap-1">
+                          {THINKING_TIERS.map((tier) => {
+                            const active = normalizeThinkingTier(thinkingInput) === tier;
                             return (
                               <button
-                                key={m.value}
+                                key={tier}
                                 type="button"
-                                onClick={() =>
-                                  setAiConfig((prev) => ({ ...prev, geminiThinkingMode: m.value }))
-                                }
-                                className={`min-h-[40px] rounded-[12px] border text-xs font-bold flex items-center justify-center transition-all ${
+                                data-testid={`tier-btn-${tier}`}
+                                onClick={() => applyClamp(aiConfig.geminiModel, tier)}
+                                className={`min-h-[36px] px-1 rounded-[10px] border text-xs font-bold flex items-center justify-center transition-all ${
                                   active
                                     ? "bg-[#5b8270] text-white border-[#5b8270] shadow-sm"
                                     : "bg-white/80 text-slate-700 border-slate-200/90"
                                 }`}
                               >
-                                {m.label}
+                                {tier}
                               </button>
                             );
                           })}
                         </div>
+                        {tierNotice?.adjusted && tierNotice.message && (
+                          <div
+                            data-testid="thinking-clamp-notice"
+                            className="mt-1.5 flex items-center justify-between gap-2 text-xs text-amber-800 bg-amber-50/90 border border-amber-200/80 rounded-[10px] px-2.5 py-1.5"
+                          >
+                            <span className="min-w-0 leading-snug">{tierNotice.message}</span>
+                            <button
+                              type="button"
+                              onClick={handleRestoreDesiredTier}
+                              className="shrink-0 font-bold text-[#5b8270] hover:underline"
+                            >
+                              恢復 {tierNotice.desiredTier}
+                            </button>
+                          </div>
+                        )}
+                        {tierNotice?.reason === "custom" && tierNotice.message && (
+                          <p className="mt-1 text-xs text-slate-500">{tierNotice.message}</p>
+                        )}
                       </div>
                     </>
                   )}

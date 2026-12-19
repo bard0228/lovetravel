@@ -124,11 +124,11 @@ public class WebAppBridge {
             String geminiKey = cfg.optString("geminiApiKey", "").trim();
             String geminiModel = cfg.optString("geminiModel", "gemini-2.5-flash").trim();
             if (geminiModel.isEmpty()) geminiModel = "gemini-2.5-flash";
-            String thinkingMode = cfg.optString("geminiThinkingMode", "balance");
+            String thinkingLevel = AiAnalysisService.resolveThinkingLevel(cfg, geminiModel);
             String openRouterKey = cfg.optString("openRouterApiKey", "").trim();
 
             if (!geminiKey.isEmpty()) {
-                results.put(runGeminiTest(geminiKey, geminiModel, thinkingMode));
+                results.put(runGeminiTest(geminiKey, geminiModel, thinkingLevel));
             }
             if (!openRouterKey.isEmpty()) {
                 results.put(runOpenRouterTest(openRouterKey));
@@ -147,20 +147,20 @@ public class WebAppBridge {
         return results.toString();
     }
 
-    private JSONObject runGeminiTest(String apiKey, String model, String thinkingMode) throws Exception {
+    private JSONObject runGeminiTest(String apiKey, String model, String thinkingLevel) throws Exception {
         long start = System.currentTimeMillis();
         String encModel = URLEncoder.encode(model, "UTF-8");
         String encKey = URLEncoder.encode(apiKey, "UTF-8");
         String vertex = "https://aiplatform.googleapis.com/v1/publishers/google/models/" + encModel + ":generateContent?key=" + encKey;
         String studio = "https://generativelanguage.googleapis.com/v1beta/models/" + encModel + ":generateContent?key=" + encKey;
         String[] endpoints = apiKey.startsWith("AQ.") ? new String[]{vertex, studio} : new String[]{studio, vertex};
-        int budget = "fast".equals(thinkingMode) ? 0 : ("hard".equals(thinkingMode) ? 8192 : 2048);
+        String effectiveLevel = AiAnalysisService.clampThinkingTier(model, thinkingLevel);
 
         HttpResult lastRes = new HttpResult(0, "網路異常");
         for (String endpoint : endpoints) {
-            HttpResult res = postGeminiTest(endpoint, budget, true);
+            HttpResult res = postGeminiTest(endpoint, effectiveLevel, true);
             if (res.code == 400) {
-                res = postGeminiTest(endpoint, budget, false);
+                res = postGeminiTest(endpoint, effectiveLevel, false);
             }
             if (res.code >= 200 && res.code < 300) {
                 long latency = System.currentTimeMillis() - start;
@@ -169,7 +169,7 @@ public class WebAppBridge {
                         .put("provider", "gemini")
                         .put("model", model)
                         .put("latencyMs", latency)
-                        .put("message", "Gemini 連線成功（" + model + "・" + thinkingMode.toUpperCase(Locale.US) + "・" + latency + "ms）");
+                        .put("message", "Gemini 連線成功（" + model + "・" + effectiveLevel.toUpperCase(Locale.US) + "・" + latency + "ms）");
             }
             lastRes = res;
         }
@@ -182,11 +182,11 @@ public class WebAppBridge {
                 .put("message", "Gemini 連線失敗 (" + lastRes.code + ")：" + extractErr(lastRes.body));
     }
 
-    private HttpResult postGeminiTest(String endpoint, int budget, boolean withThinking) {
+    private HttpResult postGeminiTest(String endpoint, String thinkingLevel, boolean withThinking) {
         try {
             JSONObject genCfg = new JSONObject().put("maxOutputTokens", 16);
-            if (withThinking) {
-                genCfg.put("thinkingConfig", new JSONObject().put("thinkingBudget", budget));
+            if (withThinking && thinkingLevel != null && !thinkingLevel.isEmpty()) {
+                genCfg.put("thinkingConfig", new JSONObject().put("thinkingLevel", thinkingLevel));
             }
             JSONObject body = new JSONObject()
                     .put("contents", new JSONArray().put(

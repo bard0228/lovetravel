@@ -2,6 +2,7 @@ import {
   AiEngineConfig,
   AiEngineProvider,
   AiThinkingMode,
+  AiThinkingTier,
   CategoryType,
   CompressedImage,
   ExpenseItem,
@@ -14,6 +15,142 @@ export const KEY_AI_CONFIG = "lovetravel_ai_config_v1";
 
 export const DEFAULT_GEMINI_MODEL = "gemini-2.5-flash";
 
+export const THINKING_TIERS = ["minimal", "low", "medium", "high", "xhigh"] as const;
+
+export const MODEL_THINKING_TIERS: Record<string, readonly AiThinkingTier[]> = {
+  "gemini-helium": ["minimal", "low", "medium", "high", "xhigh"],
+  "gemini-3.8-flash": ["low", "medium", "high"],
+  "gemini-4-hydrogen": ["low", "medium", "high"],
+};
+
+export const UNKNOWN_MODEL_NOTICE = "未收錄此模型檔位表，將以伺服器驗證為準";
+
+export interface ThinkingTierClampResult {
+  normalizedModel: string;
+  matchedModelPrefix: string | null;
+  desiredTier: string;
+  effectiveTier: string;
+  adjusted: boolean;
+  reason: "supported" | "clamped" | "unknown" | "custom";
+  message: string;
+}
+
+export function normalizeModelName(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function normalizeThinkingTier(raw: string): string {
+  return raw.trim().toLowerCase();
+}
+
+export function isStandardThinkingTier(value: string): value is AiThinkingTier {
+  return (THINKING_TIERS as readonly string[]).includes(value);
+}
+
+export function mapLegacyThinkingModeToTier(mode: AiThinkingMode): AiThinkingTier {
+  switch (mode) {
+    case "fast":
+      return "minimal";
+    case "hard":
+      return "high";
+    case "balance":
+    default:
+      return "medium";
+  }
+}
+
+export function mapThinkingTierToLegacyMode(tier: string): AiThinkingMode {
+  const norm = normalizeThinkingTier(tier);
+  if (norm === "minimal" || norm === "low") return "fast";
+  if (norm === "high" || norm === "xhigh") return "hard";
+  return "balance";
+}
+
+export function findSupportedTiersForModel(
+  model: string
+): { prefix: string; tiers: readonly AiThinkingTier[] } | null {
+  const normModel = normalizeModelName(model);
+  if (!normModel) return null;
+  const entries = Object.entries(MODEL_THINKING_TIERS).sort((a, b) => b[0].length - a[0].length);
+  for (const [prefix, tiers] of entries) {
+    if (normModel.startsWith(prefix)) {
+      return { prefix, tiers };
+    }
+  }
+  return null;
+}
+
+export function clampThinkingTierForModel(
+  model: string,
+  desiredTier: string
+): ThinkingTierClampResult {
+  const normalizedModel = normalizeModelName(model) || DEFAULT_GEMINI_MODEL;
+  const normDesired = normalizeThinkingTier(desiredTier) || "medium";
+  const matched = findSupportedTiersForModel(normalizedModel);
+
+  if (!matched) {
+    return {
+      normalizedModel,
+      matchedModelPrefix: null,
+      desiredTier: normDesired,
+      effectiveTier: normDesired,
+      adjusted: false,
+      reason: "unknown",
+      message: UNKNOWN_MODEL_NOTICE,
+    };
+  }
+
+  if (!isStandardThinkingTier(normDesired)) {
+    return {
+      normalizedModel,
+      matchedModelPrefix: matched.prefix,
+      desiredTier: normDesired,
+      effectiveTier: normDesired,
+      adjusted: false,
+      reason: "custom",
+      message: "自訂思考檔位將以伺服器驗證為準",
+    };
+  }
+
+  if (matched.tiers.includes(normDesired)) {
+    return {
+      normalizedModel,
+      matchedModelPrefix: matched.prefix,
+      desiredTier: normDesired,
+      effectiveTier: normDesired,
+      adjusted: false,
+      reason: "supported",
+      message: "",
+    };
+  }
+
+  const desiredIdx = THINKING_TIERS.indexOf(normDesired);
+  const sortedCandidates = [...matched.tiers].sort(
+    (a, b) => THINKING_TIERS.indexOf(a) - THINKING_TIERS.indexOf(b)
+  );
+  // 距離相等時採降檔優先：由低到高掃描，僅在距離嚴格更小時替換
+  let bestTier: AiThinkingTier = sortedCandidates[0];
+  let bestDist = Math.abs(THINKING_TIERS.indexOf(bestTier) - desiredIdx);
+  for (let i = 1; i < sortedCandidates.length; i++) {
+    const candidate = sortedCandidates[i];
+    const dist = Math.abs(THINKING_TIERS.indexOf(candidate) - desiredIdx);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestTier = candidate;
+    }
+  }
+
+  return {
+    normalizedModel,
+    matchedModelPrefix: matched.prefix,
+    desiredTier: normDesired,
+    effectiveTier: bestTier,
+    adjusted: true,
+    reason: "clamped",
+    message: `${normalizedModel} 不支援 ${normDesired}，已自動調整為 ${bestTier}`,
+  };
+}
+
 export const OPENROUTER_FREE_VISION_MODELS = [
   "google/gemma-3-27b-it:free",
   "qwen/qwen2.5-vl-72b-instruct:free",
@@ -25,6 +162,8 @@ export const DEFAULT_AI_CONFIG: AiEngineConfig = {
   geminiApiKey: "",
   geminiModel: DEFAULT_GEMINI_MODEL,
   geminiThinkingMode: "balance",
+  geminiThinkingLevel: "medium",
+  geminiDesiredThinkingTier: "medium",
   openRouterApiKey: "",
   preferredProvider: "gemini",
 };
@@ -34,18 +173,34 @@ export function loadAiConfig(): AiEngineConfig {
     const raw = localStorage.getItem(KEY_AI_CONFIG);
     if (!raw) return { ...DEFAULT_AI_CONFIG };
     const parsed = JSON.parse(raw);
+    const geminiModel =
+      typeof parsed.geminiModel === "string" && parsed.geminiModel.trim()
+        ? parsed.geminiModel.trim()
+        : DEFAULT_GEMINI_MODEL;
+    const legacyMode: AiThinkingMode =
+      parsed.geminiThinkingMode === "fast" ||
+      parsed.geminiThinkingMode === "balance" ||
+      parsed.geminiThinkingMode === "hard"
+        ? parsed.geminiThinkingMode
+        : "balance";
+    const desiredTier =
+      typeof parsed.geminiDesiredThinkingTier === "string" && parsed.geminiDesiredThinkingTier.trim()
+        ? normalizeThinkingTier(parsed.geminiDesiredThinkingTier)
+        : typeof parsed.geminiThinkingLevel === "string" && parsed.geminiThinkingLevel.trim()
+          ? normalizeThinkingTier(parsed.geminiThinkingLevel)
+          : mapLegacyThinkingModeToTier(legacyMode);
+    const clamped = clampThinkingTierForModel(geminiModel, desiredTier);
+    const effectiveTier =
+      typeof parsed.geminiThinkingLevel === "string" && parsed.geminiThinkingLevel.trim()
+        ? normalizeThinkingTier(parsed.geminiThinkingLevel)
+        : clamped.effectiveTier;
+
     return {
       geminiApiKey: typeof parsed.geminiApiKey === "string" ? parsed.geminiApiKey : "",
-      geminiModel:
-        typeof parsed.geminiModel === "string" && parsed.geminiModel.trim()
-          ? parsed.geminiModel.trim()
-          : DEFAULT_GEMINI_MODEL,
-      geminiThinkingMode:
-        parsed.geminiThinkingMode === "fast" ||
-        parsed.geminiThinkingMode === "balance" ||
-        parsed.geminiThinkingMode === "hard"
-          ? parsed.geminiThinkingMode
-          : "balance",
+      geminiModel,
+      geminiThinkingMode: legacyMode,
+      geminiThinkingLevel: effectiveTier,
+      geminiDesiredThinkingTier: desiredTier,
       openRouterApiKey: typeof parsed.openRouterApiKey === "string" ? parsed.openRouterApiKey : "",
       preferredProvider: parsed.preferredProvider === "openrouter" ? "openrouter" : "gemini",
     };
@@ -55,10 +210,21 @@ export function loadAiConfig(): AiEngineConfig {
 }
 
 export function saveAiConfig(config: AiEngineConfig): void {
+  const geminiModel = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+  const desiredTier = normalizeThinkingTier(
+    config.geminiDesiredThinkingTier ??
+      config.geminiThinkingLevel ??
+      mapLegacyThinkingModeToTier(config.geminiThinkingMode)
+  );
+  const clamped = clampThinkingTierForModel(geminiModel, desiredTier);
+  const effectiveTier = clamped.effectiveTier;
+
   const normalized: AiEngineConfig = {
     geminiApiKey: config.geminiApiKey.trim(),
-    geminiModel: config.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
-    geminiThinkingMode: config.geminiThinkingMode,
+    geminiModel,
+    geminiThinkingMode: mapThinkingTierToLegacyMode(effectiveTier),
+    geminiThinkingLevel: effectiveTier,
+    geminiDesiredThinkingTier: desiredTier || "medium",
     openRouterApiKey: config.openRouterApiKey.trim(),
     preferredProvider: config.preferredProvider,
   };
@@ -69,6 +235,7 @@ export function hasAnyAiKey(config: AiEngineConfig): boolean {
   return Boolean(config.geminiApiKey.trim() || config.openRouterApiKey.trim());
 }
 
+// 保留既有函式以維持舊測試與相容性
 export function getThinkingBudgetForMode(mode: AiThinkingMode): number {
   switch (mode) {
     case "fast":
@@ -81,17 +248,38 @@ export function getThinkingBudgetForMode(mode: AiThinkingMode): number {
   }
 }
 
+export function resolveEffectiveThinkingLevel(config: Pick<
+  AiEngineConfig,
+  "geminiModel" | "geminiThinkingMode" | "geminiThinkingLevel" | "geminiDesiredThinkingTier"
+>): ThinkingTierClampResult {
+  const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
+  const desiredTier =
+    config.geminiDesiredThinkingTier?.trim() ||
+    config.geminiThinkingLevel?.trim() ||
+    mapLegacyThinkingModeToTier(config.geminiThinkingMode);
+  return clampThinkingTierForModel(model, desiredTier);
+}
+
 export function buildGeminiGenerationConfig(
-  mode: AiThinkingMode,
-  includeThinking = true
+  modeOrTier: AiThinkingMode | string,
+  includeThinking = true,
+  model?: string
 ): Record<string, unknown> {
+  const rawDesired =
+    modeOrTier === "fast" || modeOrTier === "balance" || modeOrTier === "hard"
+      ? mapLegacyThinkingModeToTier(modeOrTier)
+      : normalizeThinkingTier(modeOrTier);
+  const effectiveTier = model
+    ? clampThinkingTierForModel(model, rawDesired).effectiveTier
+    : rawDesired || "medium";
+
   const base: Record<string, unknown> = {
-    temperature: mode === "hard" ? 0.2 : 0.1,
+    temperature: effectiveTier === "high" || effectiveTier === "xhigh" ? 0.2 : 0.1,
     responseMimeType: "application/json",
   };
-  if (includeThinking) {
+  if (includeThinking && effectiveTier) {
     base.thinkingConfig = {
-      thinkingBudget: getThinkingBudgetForMode(mode),
+      thinkingLevel: effectiveTier,
     };
   }
   return base;
@@ -116,6 +304,8 @@ export function buildGeminiEndpoints(model: string, apiKey: string): string[] {
 async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionTestResult> {
   const model = config.geminiModel.trim() || DEFAULT_GEMINI_MODEL;
   const apiKey = config.geminiApiKey.trim();
+  const clamped = resolveEffectiveThinkingLevel(config);
+  const effectiveTier = clamped.effectiveTier;
   const start = Date.now();
   const endpoints = buildGeminiEndpoints(model, apiKey);
 
@@ -124,8 +314,8 @@ async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionT
       contents: [{ role: "user", parts: [{ text: "Reply OK" }] }],
       generationConfig: {
         maxOutputTokens: 16,
-        ...(includeThinking
-          ? { thinkingConfig: { thinkingBudget: getThinkingBudgetForMode(config.geminiThinkingMode) } }
+        ...(includeThinking && effectiveTier
+          ? { thinkingConfig: { thinkingLevel: effectiveTier } }
           : {}),
       },
     };
@@ -151,7 +341,7 @@ async function testGeminiConnection(config: AiEngineConfig): Promise<ConnectionT
           provider: "gemini",
           model,
           latencyMs,
-          message: `Gemini 連線成功（${model}・${config.geminiThinkingMode.toUpperCase()}・${latencyMs}ms）`,
+          message: `Gemini 連線成功（${model}・${effectiveTier.toUpperCase()}・${latencyMs}ms）`,
         };
       }
       lastStatus = res.status;
@@ -473,13 +663,18 @@ async function analyzeWithGemini(
     });
   }
 
+  const clampedThinking = resolveEffectiveThinkingLevel(config);
   const sendReq = async (endpoint: string, includeThinking: boolean) =>
     fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         contents: [{ role: "user", parts }],
-        generationConfig: buildGeminiGenerationConfig(config.geminiThinkingMode, includeThinking),
+        generationConfig: buildGeminiGenerationConfig(
+          clampedThinking.desiredTier,
+          includeThinking,
+          model
+        ),
       }),
     });
 

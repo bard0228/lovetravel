@@ -127,10 +127,76 @@ public class AiAnalysisService extends Service {
         }
     }
 
+    private static final String[] THINKING_TIERS = {"minimal", "low", "medium", "high", "xhigh"};
+
+    private static int tierIndex(String tier) {
+        for (int i = 0; i < THINKING_TIERS.length; i++) {
+            if (THINKING_TIERS[i].equals(tier)) return i;
+        }
+        return -1;
+    }
+
+    private static String mapLegacyModeToTier(String mode) {
+        if ("fast".equals(mode)) return "minimal";
+        if ("hard".equals(mode)) return "high";
+        return "medium";
+    }
+
+    private static String[] getSupportedTiersForModel(String normalizedModel) {
+        if (normalizedModel.startsWith("gemini-helium")) {
+            return new String[]{"minimal", "low", "medium", "high", "xhigh"};
+        }
+        if (normalizedModel.startsWith("gemini-3.8-flash") || normalizedModel.startsWith("gemini-4-hydrogen")) {
+            return new String[]{"low", "medium", "high"};
+        }
+        return null;
+    }
+
+    public static String clampThinkingTier(String model, String desiredTier) {
+        String normModel = model == null ? "" : model.trim().toLowerCase(Locale.US);
+        String normTier = desiredTier == null ? "" : desiredTier.trim().toLowerCase(Locale.US);
+        if (normTier.isEmpty()) normTier = "medium";
+
+        String[] supported = getSupportedTiersForModel(normModel);
+        if (supported == null) {
+            return normTier;
+        }
+        int desiredIdx = tierIndex(normTier);
+        if (desiredIdx < 0) {
+            return normTier;
+        }
+        for (String s : supported) {
+            if (s.equals(normTier)) return normTier;
+        }
+        String bestTier = supported[0];
+        int bestDist = Math.abs(tierIndex(bestTier) - desiredIdx);
+        for (int i = 1; i < supported.length; i++) {
+            String candidate = supported[i];
+            int dist = Math.abs(tierIndex(candidate) - desiredIdx);
+            // 距離相等時採降檔優先（supported 由低到高排列）
+            if (dist < bestDist) {
+                bestDist = dist;
+                bestTier = candidate;
+            }
+        }
+        return bestTier;
+    }
+
+    public static String resolveThinkingLevel(JSONObject aiConfig, String model) {
+        String desired = aiConfig.optString("geminiDesiredThinkingTier", "").trim();
+        if (desired.isEmpty()) {
+            desired = aiConfig.optString("geminiThinkingLevel", "").trim();
+        }
+        if (desired.isEmpty()) {
+            desired = mapLegacyModeToTier(aiConfig.optString("geminiThinkingMode", "balance"));
+        }
+        return clampThinkingTier(model, desired);
+    }
+
     private String callAiWithFallback(JSONObject aiConfig, JSONArray images, String prompt) throws Exception {
         String geminiKey = aiConfig.optString("geminiApiKey", "").trim();
         String geminiModel = aiConfig.optString("geminiModel", "gemini-2.5-flash").trim();
-        String thinkingMode = aiConfig.optString("geminiThinkingMode", "balance");
+        String thinkingLevel = resolveThinkingLevel(aiConfig, geminiModel);
         String openRouterKey = aiConfig.optString("openRouterApiKey", "").trim();
         String preferred = aiConfig.optString("preferredProvider", "gemini");
 
@@ -141,7 +207,7 @@ public class AiAnalysisService extends Service {
             boolean useGemini = (pass == 0) == geminiFirst;
             if (useGemini && !geminiKey.isEmpty()) {
                 try {
-                    return callGemini(geminiKey, geminiModel, thinkingMode, images, prompt);
+                    return callGemini(geminiKey, geminiModel, thinkingLevel, images, prompt);
                 } catch (Exception e) {
                     errs.append("Gemini: ").append(e.getMessage()).append(" | ");
                 }
@@ -159,7 +225,7 @@ public class AiAnalysisService extends Service {
     private String callGemini(
             String apiKey,
             String model,
-            String thinkingMode,
+            String thinkingLevel,
             JSONArray images,
             String prompt
     ) throws Exception {
@@ -185,13 +251,13 @@ public class AiAnalysisService extends Service {
             parts.put(new JSONObject().put("inlineData", new JSONObject().put("mimeType", mime).put("data", b64)));
         }
 
-        int budget = "fast".equals(thinkingMode) ? 0 : ("hard".equals(thinkingMode) ? 8192 : 2048);
+        String effectiveLevel = clampThinkingTier(model, thinkingLevel);
         Exception lastEx = null;
         for (String endpoint : endpoints) {
             try {
-                String resp = postGemini(endpoint, parts, budget, true);
+                String resp = postGemini(endpoint, parts, effectiveLevel, true);
                 if (resp == null) {
-                    resp = postGemini(endpoint, parts, budget, false);
+                    resp = postGemini(endpoint, parts, effectiveLevel, false);
                 }
                 JSONObject root = new JSONObject(resp);
                 JSONArray outParts = root.getJSONArray("candidates").getJSONObject(0).getJSONObject("content").getJSONArray("parts");
@@ -207,12 +273,13 @@ public class AiAnalysisService extends Service {
         throw lastEx != null ? lastEx : new Exception("Gemini 連線失敗");
     }
 
-    private String postGemini(String endpoint, JSONArray parts, int budget, boolean withThinking) throws Exception {
+    private String postGemini(String endpoint, JSONArray parts, String thinkingLevel, boolean withThinking) throws Exception {
         JSONObject genCfg = new JSONObject();
-        genCfg.put("temperature", 0.1);
+        double temp = ("high".equals(thinkingLevel) || "xhigh".equals(thinkingLevel)) ? 0.2 : 0.1;
+        genCfg.put("temperature", temp);
         genCfg.put("responseMimeType", "application/json");
-        if (withThinking) {
-            genCfg.put("thinkingConfig", new JSONObject().put("thinkingBudget", budget));
+        if (withThinking && thinkingLevel != null && !thinkingLevel.isEmpty()) {
+            genCfg.put("thinkingConfig", new JSONObject().put("thinkingLevel", thinkingLevel));
         }
         JSONObject body = new JSONObject();
         body.put("contents", new JSONArray().put(new JSONObject().put("role", "user").put("parts", parts)));

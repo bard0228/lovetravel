@@ -60,12 +60,15 @@ export interface BackupPayload {
 }
 
 export type AiThinkingMode = "fast" | "balance" | "hard";
+export type AiThinkingTier = "minimal" | "low" | "medium" | "high" | "xhigh";
 export type AiEngineProvider = "gemini" | "openrouter";
 
 export interface AiEngineConfig {
   geminiApiKey: string;
   geminiModel: string;
   geminiThinkingMode: AiThinkingMode;
+  geminiThinkingLevel?: string;
+  geminiDesiredThinkingTier?: string;
   openRouterApiKey: string;
   preferredProvider: AiEngineProvider;
 }
